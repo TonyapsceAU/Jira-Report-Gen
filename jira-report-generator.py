@@ -158,7 +158,21 @@ header[3].text = "Status"
 header[4].text = "Reported Issue and Comment"
 header[5].text = "ASL Reply"
 # table filling
+headers = [
+    "No.",
+    "Report Date",
+    "Reporter",
+    "Status",
+    "Reported Issue and Comment",
+    "ASL Reply"
+]
 for report in reports:
+    for i, text in enumerate(headers):
+        cell = header[i]
+        cell.text = ""
+        p = cell.paragraphs[0]
+        run = p.add_run(text)
+        run.bold = True
     row = table.add_row().cells
     row[0].text = f"{report['no']}."
     row[1].text = str(report["reportDate"])
