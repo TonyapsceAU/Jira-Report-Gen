@@ -2,17 +2,33 @@ import requests
 import json
 import re
 from docx import Document
-from docx.shared import Pt
+from docx.shared import Pt,Inches,Cm
+from docx.enum.text import WD_PARAGRAPH_ALIGNMENT,WD_COLOR_INDEX
+from docx.oxml import OxmlElement,parse_xml
+from docx.oxml.ns import qn,nsdecls
 from datetime import datetime
 from config import *
 from emailandtoken import *
-from docx.shared import Inches
 import os
 import pandas as pd
-from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
-from docx.shared import Cm
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
+
+def apply_status_highlight(run,highlight_name):
+    if not highlight_name:
+        return
+    highlight = getattr(WD_COLOR_INDEX,highlight_name.upper(),None)
+    if highlight:
+        run.font.highlight_color = (highlight)
+
+def set_run_shading(run,color):
+    if not color:
+        return
+    shading = parse_xml(rf'<w:shd {nsdecls("w")} 'rf'w:fill="{color.upper()}"/>')
+    run._r.get_or_add_rPr().append(shading)
+
+def set_cell_color(cell,color):
+    if not color:return
+    shading = parse_xml(rf'<w:shd {nsdecls("w")} 'rf'w:fill="{color.upper()}"/>')
+    cell._tc.get_or_add_tcPr().append(shading)
 
 def set_repeat_table_header(row):
     trPr = row._tr.get_or_add_trPr()
@@ -21,7 +37,10 @@ def set_repeat_table_header(row):
     trPr.append(tblHeader)
 
 def map_status(jira_status,status_mapping):
-    return status_mapping.get(jira_status.upper(),jira_status)
+    item = status_mapping.get(jira_status.upper(),jira_status)
+    if not item:
+        return {"display": jira_status,"color": ""}
+    return item
 
 def load_status_mapping():
     df = pd.read_excel(MappingFile)
@@ -29,7 +48,10 @@ def load_status_mapping():
     for _, row in df.iterrows():
         jira_status = str(row["Jira"]).strip().upper()
         export_status = str(row["Export Display"]).strip()
-        mapping[jira_status] = export_status
+        highlight_color = ""
+        if pd.notna(row.iloc[3]):
+            highlight_color = str(row.iloc[3]).strip()
+        mapping[jira_status] = {"display": export_status,"color": highlight_color}
     return mapping
 
 def adf_to_blocks(node):
@@ -126,11 +148,13 @@ def parse_issue(issue,status_mapping):
         title = summary
     description_adf = fields.get("description")
     reply_adf = fields.get("customfield_10402")
+    status_info = map_status(fields["status"]["name"],status_mapping)
     return {
         "no": no,
         "reportDate": fields.get("customfield_10785"),
         "reporter": fields.get("customfield_10360"),
-        "status": map_status(fields["status"]["name"],status_mapping),
+        "status": status_info["display"],
+        "statusColor": status_info["color"],
         "title": title,
         "descriptionBlocks":adf_to_blocks(description_adf),
         "replyBlocks": adf_to_blocks(reply_adf),
@@ -218,7 +242,13 @@ def generate_report(email,token,output_file):
         row[0].text = f"{report['no']}."
         row[1].text = str(report["reportDate"])
         row[2].text = str(report["reporter"])
-        row[3].text = str(report["status"])
+
+        status_cell = row[3]
+        status_cell.text = ""
+        p = status_cell.paragraphs[0]
+        run = p.add_run(report["status"])
+        apply_status_highlight(run,report["statusColor"])
+
         cell = row[4]
         title_paragraph = cell.paragraphs[0]
         title_run = title_paragraph.add_run(report["title"])

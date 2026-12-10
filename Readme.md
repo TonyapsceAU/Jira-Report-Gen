@@ -5,7 +5,6 @@ Project Key：
 UGCS
 
 # road map
-status value highlight(requrement unclear yet)
 <!-- less hardcod(but too complicate to achive the cusomizability)
     use IssueReport ot config the content header
     crete a paramiter.json to dedermin getting what data from api -->
