@@ -20,8 +20,8 @@ def set_repeat_table_header(row):
     tblHeader.set(qn('w:val'),"true")
     trPr.append(tblHeader)
 
-def map_status(jira_status):
-    return STATUS_MAPPING.get(jira_status.upper(),jira_status)
+def map_status(jira_status,status_mapping):
+    return status_mapping.get(jira_status.upper(),jira_status)
 
 def load_status_mapping():
     df = pd.read_excel(MappingFile)
@@ -84,14 +84,14 @@ def adf_to_blocks(node):
 
     return blocks
 
-def download_images(report):
+def download_images(email,token,report):
     os.makedirs("images",exist_ok=True)
     for attachment in report["attachments"]:
         filename = attachment["filename"]
         filepath = f"{ImageFolder}/{filename}"
         if os.path.exists(filepath):
             continue
-        r = requests.get(attachment["content"],auth=(EMAIL, TOKEN))
+        r = requests.get(attachment["content"],auth=(email, token))
         with open(filepath,"wb") as f: f.write(r.content)
         print(f"Downloaded {filename}")
 
@@ -113,7 +113,7 @@ def adf_to_text(node):
             result.append(adf_to_text(item))
     return "".join(result)
 
-def parse_issue(issue):
+def parse_issue(issue,status_mapping):
     fields = issue["fields"]
     attachments = fields.get("attachment",[])
     summary = fields["summary"]
@@ -130,7 +130,7 @@ def parse_issue(issue):
         "no": no,
         "reportDate": fields.get("customfield_10785"),
         "reporter": fields.get("customfield_10360"),
-        "status": map_status(fields["status"]["name"]),
+        "status": map_status(fields["status"]["name"],status_mapping),
         "title": title,
         "descriptionBlocks":adf_to_blocks(description_adf),
         "replyBlocks": adf_to_blocks(reply_adf),
@@ -152,78 +152,79 @@ def render_blocks(cell,blocks):
                 run = paragraph.add_run()
                 run.add_picture(filepath,width=Inches(ImageWidth))
 
-STATUS_MAPPING = (load_status_mapping())
-response = requests.get(
-    Url,
-    auth=(EMAIL, TOKEN),
-    params={
-        "jql": jql,
-        "maxResults": maxResults,
-        "fields":DataFields
-    },
-    headers={
-        "Accept": "application/json"
-    }
-)
-search_data = response.json()
-reports = []
-# download images
-for issue in search_data["issues"]:
-    report = parse_issue(issue)
-    download_images(report)
-    reports.append(report)
 
-if(DEBUG):
-    with open("reports.json","w",encoding="utf-8") as f:
-        json.dump(reports,f,indent=2,ensure_ascii=False)
 
-doc = Document()
-# page setting
-section = doc.sections[0]
-section.left_margin = Cm(PageMargins["left"])
-section.right_margin = Cm(PageMargins["right"])
-section.top_margin = Cm(PageMargins["top"])
-section.bottom_margin = Cm(PageMargins["bottom"])
-# title
-generated_date = datetime.now().strftime("%Y-%m-%d")
-title = doc.add_paragraph()
-run = title.add_run(f"{ReportTitle} (last updates {generated_date})")
-run.bold = True
-run.underline = True
-run.font.size = Pt(TitleFontSize)
-# table
-# table setting
-table = doc.add_table(rows=1,cols=6)
-table.style = "Table Grid"
-header = table.rows[0].cells
-header[0].text = "No."
-header[1].text = "Report Date"
-header[2].text = "Reporter"
-header[3].text = "Status"
-header[4].text = "Reported Issue and Comment"
-header[5].text = "ASL Reply"
-# table filling
-for i, text in enumerate(TableHeaders):
-    cell = header[i]
-    cell.text = ""
-    p = cell.paragraphs[0]
-    run = p.add_run(text)
+def generate_report(email,token,output_file):
+    status_mapping = load_status_mapping()
+    response = requests.get(
+        Url,
+        auth=(email, token),
+        params={
+            "jql": jql,
+            "maxResults": maxResults,
+            "fields":DataFields
+        },
+        headers={
+            "Accept": "application/json"
+        }
+    )
+    search_data = response.json()
+    reports = []
+    # download images
+    for issue in search_data["issues"]:
+        report = parse_issue(issue,status_mapping)
+        download_images(email,token,report)
+        reports.append(report)
+
+    if(DEBUG):
+        with open("reports.json","w",encoding="utf-8") as f:
+            json.dump(reports,f,indent=2,ensure_ascii=False)
+
+    doc = Document()
+    # page setting
+    section = doc.sections[0]
+    section.left_margin = Cm(PageMargins["left"])
+    section.right_margin = Cm(PageMargins["right"])
+    section.top_margin = Cm(PageMargins["top"])
+    section.bottom_margin = Cm(PageMargins["bottom"])
+    # title
+    generated_date = datetime.now().strftime("%Y-%m-%d")
+    title = doc.add_paragraph()
+    run = title.add_run(f"{ReportTitle} (last updates {generated_date})")
     run.bold = True
-set_repeat_table_header(table.rows[0])
-for report in reports:
-    row = table.add_row().cells
-    row[0].text = f"{report['no']}."
-    row[1].text = str(report["reportDate"])
-    row[2].text = str(report["reporter"])
-    row[3].text = str(report["status"])
-    cell = row[4]
-    title_paragraph = cell.paragraphs[0]
-    title_run = title_paragraph.add_run(report["title"])
-    title_run.bold = True
-    cell.add_paragraph()
-    render_blocks(row[4],report["descriptionBlocks"])
-    render_blocks(row[5],report["replyBlocks"])
-
-
-doc.save("Production_Issue_Log.docx")
-print("Production_Issue_Log.docx generated")
+    run.underline = True
+    run.font.size = Pt(TitleFontSize)
+    # table
+    # table setting
+    table = doc.add_table(rows=1,cols=6)
+    table.style = "Table Grid"
+    header = table.rows[0].cells
+    header[0].text = "No."
+    header[1].text = "Report Date"
+    header[2].text = "Reporter"
+    header[3].text = "Status"
+    header[4].text = "Reported Issue and Comment"
+    header[5].text = "ASL Reply"
+    # table filling
+    for i, text in enumerate(TableHeaders):
+        cell = header[i]
+        cell.text = ""
+        p = cell.paragraphs[0]
+        run = p.add_run(text)
+        run.bold = True
+    set_repeat_table_header(table.rows[0])
+    for report in reports:
+        row = table.add_row().cells
+        row[0].text = f"{report['no']}."
+        row[1].text = str(report["reportDate"])
+        row[2].text = str(report["reporter"])
+        row[3].text = str(report["status"])
+        cell = row[4]
+        title_paragraph = cell.paragraphs[0]
+        title_run = title_paragraph.add_run(report["title"])
+        title_run.bold = True
+        cell.add_paragraph()
+        render_blocks(row[4],report["descriptionBlocks"])
+        render_blocks(row[5],report["replyBlocks"])
+    doc.save(output_file)
+    print(f"{output_file} generated")

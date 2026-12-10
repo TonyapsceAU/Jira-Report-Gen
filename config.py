@@ -17,3 +17,4 @@ TableHeaders = [
     "Reported Issue and Comment",
     "ASL Reply"
 ]
+SETTINGS_FILE = "settings.json"
