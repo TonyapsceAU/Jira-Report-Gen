@@ -8,6 +8,20 @@ from config import *
 from emailandtoken import *
 from docx.shared import Inches
 import os
+import pandas as pd
+
+def map_status(jira_status):
+    return STATUS_MAPPING.get(jira_status.upper(),jira_status)
+
+def load_status_mapping():
+    df = pd.read_excel("Status mapping.xlsx")
+    mapping = {}
+    for _, row in df.iterrows():
+        jira_status = str(row["Jira"]).strip().upper()
+        export_status = str(row["Export Display"]).strip()
+        mapping[jira_status] = export_status
+    return mapping
+
 def adf_to_blocks(node):
     blocks = []
     if not node:
@@ -79,13 +93,14 @@ def parse_issue(issue):
         "no": no,
         "reportDate": fields.get("customfield_10785"),
         "reporter": fields.get("customfield_10360"),
-        "status": fields["status"]["name"],
+        "status": map_status(fields["status"]["name"]),
         "title": title,
         "descriptionBlocks":adf_to_blocks(description_adf),
         "replyText": adf_to_text(reply_adf),
         "attachments": attachments
     }
 
+STATUS_MAPPING = (load_status_mapping())
 response = requests.get(
     "https://ecms.atlassian.net/rest/api/3/search/jql",
     auth=(EMAIL, TOKEN),

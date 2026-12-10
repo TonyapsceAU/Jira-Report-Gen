@@ -11,6 +11,7 @@ status mapping
 
 .env
     delete curretn token and create new
+    mapping file
     首次執行要求輸入
         EMAIL = input("Jira Email: ")
         TOKEN = input("Jira API Token: ")
@@ -19,6 +20,7 @@ crete a paramiter.json
 add requirement file to auto install requred lib
     requests
     python-docx
+    pandas openpyxl
 
 
 # Setup
