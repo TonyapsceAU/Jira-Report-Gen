@@ -30,23 +30,50 @@ def adf_to_blocks(node):
         return blocks
     if isinstance(node, dict):
         node_type = node.get("type")
+        # paragraph
         if node_type == "paragraph":
-            text = adf_to_text(node).strip()
+            raw_text = adf_to_text(node)
+            text = raw_text.strip()
             if text:
-                blocks.append({"type": "text","content": text})
+                blocks.append({
+                    "type": "paragraph",
+                    "text": text
+                })
+            else:
+                blocks.append({
+                    "type": "blank"
+                })
+            return blocks
+        # ordered list
+        elif node_type == "orderedList":
+            order = (node.get("attrs",{}).get("order",1))
+            for item in node.get("content",[]):
+                text = adf_to_text(item).strip()
+                if text:
+                    blocks.append({
+                        "type": "orderedList",
+                        "order": order,
+                        "text": text
+                    })
+                order += 1
+            return blocks
+            
+        # image
         elif node_type == "media":
-            attrs = node.get("attrs", {})
+            attrs = node.get("attrs",{})
             blocks.append({
                 "type": "image",
-                "filename": attrs.get("alt"),
-                "id": attrs.get("id")
+                "filename":attrs.get("alt"),
+                "id":attrs.get("id")
             })
-
-        for child in node.get("content", []):
+            return blocks
+        for child in node.get("content",[]):
             blocks.extend(adf_to_blocks(child))
-    elif isinstance(node, list):
+
+    elif isinstance(node, list):        
         for item in node:
             blocks.extend(adf_to_blocks(item))
+
     return blocks
 
 def download_images(report):
@@ -166,13 +193,13 @@ headers = [
     "Reported Issue and Comment",
     "ASL Reply"
 ]
+for i, text in enumerate(headers):
+    cell = header[i]
+    cell.text = ""
+    p = cell.paragraphs[0]
+    run = p.add_run(text)
+    run.bold = True
 for report in reports:
-    for i, text in enumerate(headers):
-        cell = header[i]
-        cell.text = ""
-        p = cell.paragraphs[0]
-        run = p.add_run(text)
-        run.bold = True
     row = table.add_row().cells
     row[0].text = f"{report['no']}."
     row[1].text = str(report["reportDate"])
@@ -183,14 +210,18 @@ for report in reports:
     title_run = title_paragraph.add_run(report["title"])
     title_run.bold = True
     for block in report["descriptionBlocks"]:
-        if block["type"] == "text":
-            cell.add_paragraph(block["content"])
+        if block["type"] == "paragraph":
+            cell.add_paragraph(block["text"])
         elif block["type"] == "image":
             filepath = (f"images/{block['filename']}")
             if os.path.exists(filepath):
                 paragraph = (cell.add_paragraph())
                 run = paragraph.add_run()
                 run.add_picture(filepath,width=Inches(3.5))
+        elif block["type"] == "orderedList":
+            cell.add_paragraph(f"{block['order']}. {block['text']}")
+        elif block["type"] == "blank":
+            cell.add_paragraph("")
     row[5].text = report["replyText"]
 
 doc.save("Production_Issue_Log.docx")
