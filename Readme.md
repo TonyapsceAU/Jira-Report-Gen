@@ -6,8 +6,8 @@ UGCS
 
 # road map
 lay out 
-    tabel size
-status mapping
+    2) the paper have thinner border so that table is wider. 
+    3)add the layout of the discription base on the json, e.g. orderedList
 
 .env
     delete curretn token and create new

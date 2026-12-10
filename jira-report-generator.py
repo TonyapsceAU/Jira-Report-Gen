@@ -9,6 +9,7 @@ from emailandtoken import *
 from docx.shared import Inches
 import os
 import pandas as pd
+from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
 
 def map_status(jira_status):
     return STATUS_MAPPING.get(jira_status.upper(),jira_status)
@@ -129,7 +130,11 @@ for issue in search_data["issues"]:
 #     json.dump(reports,f,indent=2,ensure_ascii=False)
 doc = Document()
 generated_date = datetime.now().strftime("%Y-%m-%d")
-doc.add_heading(f"UGCS APWMS Production Issue Log ({generated_date})",level=1)
+title = doc.add_paragraph()
+run = title.add_run(f"UGCS APWMS Production Issue Log (last updates {generated_date})")
+run.bold = True
+run.underline = True
+run.font.size = Pt(11)
 table = doc.add_table(rows=1,cols=6)
 table.style = "Table Grid"
 header = table.rows[0].cells
