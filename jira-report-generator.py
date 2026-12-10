@@ -10,6 +10,7 @@ from docx.shared import Inches
 import os
 import pandas as pd
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
+from docx.shared import Cm
 
 def map_status(jira_status):
     return STATUS_MAPPING.get(jira_status.upper(),jira_status)
@@ -121,20 +122,32 @@ response = requests.get(
 )
 search_data = response.json()
 reports = []
+# download images
 for issue in search_data["issues"]:
     report = parse_issue(issue)
     download_images(report)
     reports.append(report)
 
-# with open("reports.json","w",encoding="utf-8") as f:
-#     json.dump(reports,f,indent=2,ensure_ascii=False)
+if(DEBUG):
+    with open("reports.json","w",encoding="utf-8") as f:
+        json.dump(reports,f,indent=2,ensure_ascii=False)
+
 doc = Document()
+# page setting
+section = doc.sections[0]
+section.left_margin = Cm(PageMargins["left"])
+section.right_margin = Cm(PageMargins["right"])
+section.top_margin = Cm(PageMargins["top"])
+section.bottom_margin = Cm(PageMargins["bottom"])
+# title
 generated_date = datetime.now().strftime("%Y-%m-%d")
 title = doc.add_paragraph()
 run = title.add_run(f"UGCS APWMS Production Issue Log (last updates {generated_date})")
 run.bold = True
 run.underline = True
 run.font.size = Pt(11)
+# table
+# table setting
 table = doc.add_table(rows=1,cols=6)
 table.style = "Table Grid"
 header = table.rows[0].cells
@@ -144,6 +157,7 @@ header[2].text = "Reporter"
 header[3].text = "Status"
 header[4].text = "Reported Issue and Comment"
 header[5].text = "ASL Reply"
+# table filling
 for report in reports:
     row = table.add_row().cells
     row[0].text = f"{report['no']}."
