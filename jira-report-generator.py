@@ -24,7 +24,7 @@ def map_status(jira_status):
     return STATUS_MAPPING.get(jira_status.upper(),jira_status)
 
 def load_status_mapping():
-    df = pd.read_excel("Status mapping.xlsx")
+    df = pd.read_excel(MappingFile)
     mapping = {}
     for _, row in df.iterrows():
         jira_status = str(row["Jira"]).strip().upper()

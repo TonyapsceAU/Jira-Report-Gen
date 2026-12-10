@@ -5,27 +5,19 @@ Project Key：
 UGCS
 
 # road map
+status value highlight
 
-.env
-    delete curretn token and create new
-    mapping file
+ui:
+    export file name
     首次執行要求輸入
         EMAIL = input("Jira Email: ")
         TOKEN = input("Jira API Token: ")
-use IssueReport ot config the content
-crete a paramiter.json
+<!-- use IssueReport ot config the content header -->
+crete a paramiter.json  : but 
 add requirement file to auto install requred lib
     requests
     python-docx
     pandas openpyxl
-
+pack as a exe
 
 # Setup
-1. Copy emailandtoken_template.py
-   to emailandtoken.py
-2. Generate Jira API Token
-3. Fill in:
-EMAIL = "your-email"
-TOKEN = "your-token"
-4. Run:
-python test.py

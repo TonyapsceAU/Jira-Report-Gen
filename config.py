@@ -11,3 +11,4 @@ IssueReport = {
 }
 DEBUG = False
 PageMargins = {"top":1.0,"bottom":1.0,"left":0.8,"right":0.8}
+MappingFile = "Status mapping.xlsx"
