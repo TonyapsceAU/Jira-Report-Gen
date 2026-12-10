@@ -19,7 +19,7 @@ def save_settings(email,token):
         json.dump({"email": email,"token": token},f,indent=2)
 
 
-def on_generate(email_entry,token_entry,output_entry):
+def on_generate(root,email_entry,token_entry,output_entry):
     email = email_entry.get().strip()
     token = token_entry.get().strip()
     output_file = output_entry.get().strip()
@@ -34,11 +34,14 @@ def on_generate(email_entry,token_entry,output_entry):
         return
     save_settings(email,token)
     try:
+        root.config(cursor="wait")
+        root.update()
         generate_report(email,token,output_file)
         messagebox.showinfo("Info","Report generated.")
     except Exception as ex:
         messagebox.showerror("Error",str(ex))
-
+    finally:
+        root.config(cursor="")
 
 def launch_ui():
     settings = load_settings()
@@ -62,6 +65,6 @@ def launch_ui():
     ttk.Button(
         frame,
         text="Generate Report",
-        command=lambda: on_generate(email_entry,token_entry,output_entry)
+        command=lambda: on_generate(root,email_entry,token_entry,output_entry)
     ).grid(row=3,column=1,sticky="e",pady=20)
     root.mainloop()
