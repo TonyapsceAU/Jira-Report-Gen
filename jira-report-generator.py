@@ -62,26 +62,6 @@ def adf_to_text(node):
             result.append(adf_to_text(item))
     return "".join(result)
 
-def find_images(node):
-    images = []
-    if isinstance(node, dict):
-        if node.get("type") == "media":
-            attrs = node.get("attrs", {})
-            images.append({
-                "id": attrs.get("id"),
-                "filename": attrs.get("alt"),
-                "width": attrs.get("width"),
-                "height": attrs.get("height")
-            })
-        for child in node.get("content", []):
-            images.extend(
-                find_images(child)
-            )
-    elif isinstance(node, list):
-        for item in node:
-            images.extend(find_images(item))
-    return images
-
 def parse_issue(issue):
     fields = issue["fields"]
     attachments = fields.get("attachment",[])
@@ -102,13 +82,7 @@ def parse_issue(issue):
         "status": fields["status"]["name"],
         "title": title,
         "descriptionBlocks":adf_to_blocks(description_adf),
-        
-        # text
-        # "descriptionText": adf_to_text(description_adf),
         "replyText": adf_to_text(reply_adf),
-
-        # images
-        # "descriptionImages": find_images(description_adf),
         "attachments": attachments
     }
 
@@ -136,8 +110,8 @@ for issue in search_data["issues"]:
     download_images(report)
     reports.append(report)
 
-with open("reports.json","w",encoding="utf-8") as f:
-    json.dump(reports,f,indent=2,ensure_ascii=False)
+# with open("reports.json","w",encoding="utf-8") as f:
+#     json.dump(reports,f,indent=2,ensure_ascii=False)
 doc = Document()
 generated_date = datetime.now().strftime("%Y-%m-%d")
 doc.add_heading(f"UGCS APWMS Production Issue Log ({generated_date})",level=1)
@@ -156,7 +130,6 @@ for report in reports:
     row[1].text = str(report["reportDate"])
     row[2].text = str(report["reporter"])
     row[3].text = str(report["status"])
-    # issue_text = (report["title"]+ "\n\n"+ report["descriptionText"])
     cell = row[4]
     title_paragraph = cell.paragraphs[0]
     title_run = title_paragraph.add_run(report["title"])
