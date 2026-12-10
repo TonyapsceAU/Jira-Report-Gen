@@ -6,8 +6,8 @@ UGCS
 
 # road map
 lay out 
-    4) same for replay
     5) add a space under title
+    6) header on each page
 
 .env
     delete curretn token and create new
