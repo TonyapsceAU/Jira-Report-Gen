@@ -6,6 +6,43 @@ from docx.shared import Pt
 from datetime import datetime
 from config import *
 from emailandtoken import *
+from docx.shared import Inches
+import os
+def adf_to_blocks(node):
+    blocks = []
+    if not node:
+        return blocks
+    if isinstance(node, dict):
+        node_type = node.get("type")
+        if node_type == "paragraph":
+            text = adf_to_text(node).strip()
+            if text:
+                blocks.append({"type": "text","content": text})
+        elif node_type == "media":
+            attrs = node.get("attrs", {})
+            blocks.append({
+                "type": "image",
+                "filename": attrs.get("alt"),
+                "id": attrs.get("id")
+            })
+
+        for child in node.get("content", []):
+            blocks.extend(adf_to_blocks(child))
+    elif isinstance(node, list):
+        for item in node:
+            blocks.extend(adf_to_blocks(item))
+    return blocks
+
+def download_images(report):
+    os.makedirs("images",exist_ok=True)
+    for attachment in report["attachments"]:
+        filename = attachment["filename"]
+        filepath = (f"images/{filename}")
+        if os.path.exists(filepath):
+            continue
+        r = requests.get(attachment["content"],auth=(EMAIL, TOKEN))
+        with open(filepath,"wb") as f: f.write(r.content)
+        print(f"Downloaded {filename}")
 
 def adf_to_text(node):
     if not node:
@@ -47,6 +84,7 @@ def find_images(node):
 
 def parse_issue(issue):
     fields = issue["fields"]
+    attachments = fields.get("attachment",[])
     summary = fields["summary"]
     m = re.search(r"\[PROD issue\]\s*(\d+)\.\s*(.*)",summary)
     if m:
@@ -63,13 +101,15 @@ def parse_issue(issue):
         "reporter": fields.get("customfield_10360"),
         "status": fields["status"]["name"],
         "title": title,
-
+        "descriptionBlocks":adf_to_blocks(description_adf),
+        
         # text
-        "descriptionText": adf_to_text(description_adf),
+        # "descriptionText": adf_to_text(description_adf),
         "replyText": adf_to_text(reply_adf),
 
         # images
-        "descriptionImages": find_images(description_adf),
+        # "descriptionImages": find_images(description_adf),
+        "attachments": attachments
     }
 
 response = requests.get(
@@ -80,6 +120,7 @@ response = requests.get(
         "maxResults": 100,
         "fields":
             "summary,status,description,"
+            "attachment,"
             "customfield_10785,"
             "customfield_10360,"
             "customfield_10402"
@@ -91,9 +132,12 @@ response = requests.get(
 search_data = response.json()
 reports = []
 for issue in search_data["issues"]:
-    reports.append(parse_issue(issue))
-# with open("reports.json","w",encoding="utf-8") as f:
-#     json.dump(reports,f,indent=2,ensure_ascii=False)
+    report = parse_issue(issue)
+    download_images(report)
+    reports.append(report)
+
+with open("reports.json","w",encoding="utf-8") as f:
+    json.dump(reports,f,indent=2,ensure_ascii=False)
 doc = Document()
 generated_date = datetime.now().strftime("%Y-%m-%d")
 doc.add_heading(f"UGCS APWMS Production Issue Log ({generated_date})",level=1)
@@ -112,8 +156,20 @@ for report in reports:
     row[1].text = str(report["reportDate"])
     row[2].text = str(report["reporter"])
     row[3].text = str(report["status"])
-    issue_text = (report["title"]+ "\n\n"+ report["descriptionText"])
-    row[4].text = issue_text
+    # issue_text = (report["title"]+ "\n\n"+ report["descriptionText"])
+    cell = row[4]
+    title_paragraph = cell.paragraphs[0]
+    title_run = title_paragraph.add_run(report["title"])
+    title_run.bold = True
+    for block in report["descriptionBlocks"]:
+        if block["type"] == "text":
+            cell.add_paragraph(block["content"])
+        elif block["type"] == "image":
+            filepath = (f"images/{block['filename']}")
+            if os.path.exists(filepath):
+                paragraph = (cell.add_paragraph())
+                run = paragraph.add_run()
+                run.add_picture(filepath,width=Inches(3.5))
     row[5].text = report["replyText"]
 
 doc.save("Production_Issue_Log.docx")

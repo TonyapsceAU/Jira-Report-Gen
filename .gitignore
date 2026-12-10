@@ -1,3 +1,8 @@
 *.json
 *.docx
 __pycache__
+emailandtoken.py
+*.png
+*.zip
+Test_Summary.md
+APWMS_Email_Notification_Actions.xlsx
