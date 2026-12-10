@@ -11,6 +11,14 @@ import os
 import pandas as pd
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
 from docx.shared import Cm
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+
+def set_repeat_table_header(row):
+    trPr = row._tr.get_or_add_trPr()
+    tblHeader = OxmlElement('w:tblHeader')
+    tblHeader.set(qn('w:val'),"true")
+    trPr.append(tblHeader)
 
 def map_status(jira_status):
     return STATUS_MAPPING.get(jira_status.upper(),jira_status)
@@ -214,6 +222,7 @@ for i, text in enumerate(headers):
     p = cell.paragraphs[0]
     run = p.add_run(text)
     run.bold = True
+set_repeat_table_header(table.rows[0])
 for report in reports:
     row = table.add_row().cells
     row[0].text = f"{report['no']}."

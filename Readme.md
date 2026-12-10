@@ -5,8 +5,6 @@ Project Key：
 UGCS
 
 # road map
-lay out 
-    6) header on each page
 
 .env
     delete curretn token and create new
