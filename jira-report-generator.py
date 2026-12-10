@@ -224,29 +224,9 @@ for report in reports:
     title_paragraph = cell.paragraphs[0]
     title_run = title_paragraph.add_run(report["title"])
     title_run.bold = True
+    cell.add_paragraph()
     render_blocks(row[4],report["descriptionBlocks"])
-    # for block in report["descriptionBlocks"]:
-    #     if block["type"] == "paragraph":
-    #         cell.add_paragraph(block["text"])
-    #     elif block["type"] == "image":
-    #         filepath = (f"images/{block['filename']}")
-    #         if os.path.exists(filepath):
-    #             paragraph = (cell.add_paragraph())
-    #             run = paragraph.add_run()
-    #             run.add_picture(filepath,width=Inches(3.5))
-    #     elif block["type"] == "orderedList":
-    #         cell.add_paragraph(f"{block['order']}. {block['text']}")
-    #     elif block["type"] == "blank":
-    #         cell.add_paragraph("")
     render_blocks(row[5],report["replyBlocks"])
-    # reply_cell = row[5]
-    # for block in report["replyBlocks"]:
-    #     if block["type"] == "paragraph":
-    #         reply_cell.add_paragraph(block["text"])
-    #     elif block["type"] == "orderedList":
-    #         reply_cell.add_paragraph(f"{block['order']}. {block['text']}")
-    #     elif block["type"] == "blank":
-    #         reply_cell.add_paragraph()
 
 
 doc.save("Production_Issue_Log.docx")
