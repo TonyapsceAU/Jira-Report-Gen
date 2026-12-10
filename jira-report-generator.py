@@ -88,7 +88,7 @@ def download_images(report):
     os.makedirs("images",exist_ok=True)
     for attachment in report["attachments"]:
         filename = attachment["filename"]
-        filepath = (f"images/{filename}")
+        filepath = f"{ImageFolder}/{filename}"
         if os.path.exists(filepath):
             continue
         r = requests.get(attachment["content"],auth=(EMAIL, TOKEN))
@@ -150,21 +150,16 @@ def render_blocks(cell,blocks):
             if os.path.exists(filepath):
                 paragraph = (cell.add_paragraph())
                 run = paragraph.add_run()
-                run.add_picture(filepath,width=Inches(3.5))
+                run.add_picture(filepath,width=Inches(ImageWidth))
 
 STATUS_MAPPING = (load_status_mapping())
 response = requests.get(
-    "https://ecms.atlassian.net/rest/api/3/search/jql",
+    Url,
     auth=(EMAIL, TOKEN),
     params={
         "jql": jql,
-        "maxResults": 100,
-        "fields":
-            "summary,status,description,"
-            "attachment,"
-            "customfield_10785,"
-            "customfield_10360,"
-            "customfield_10402"
+        "maxResults": maxResults,
+        "fields":DataFields
     },
     headers={
         "Accept": "application/json"
@@ -192,10 +187,10 @@ section.bottom_margin = Cm(PageMargins["bottom"])
 # title
 generated_date = datetime.now().strftime("%Y-%m-%d")
 title = doc.add_paragraph()
-run = title.add_run(f"UGCS APWMS Production Issue Log (last updates {generated_date})")
+run = title.add_run(f"{ReportTitle} (last updates {generated_date})")
 run.bold = True
 run.underline = True
-run.font.size = Pt(11)
+run.font.size = Pt(TitleFontSize)
 # table
 # table setting
 table = doc.add_table(rows=1,cols=6)
@@ -208,15 +203,7 @@ header[3].text = "Status"
 header[4].text = "Reported Issue and Comment"
 header[5].text = "ASL Reply"
 # table filling
-headers = [
-    "No.",
-    "Report Date",
-    "Reporter",
-    "Status",
-    "Reported Issue and Comment",
-    "ASL Reply"
-]
-for i, text in enumerate(headers):
+for i, text in enumerate(TableHeaders):
     cell = header[i]
     cell.text = ""
     p = cell.paragraphs[0]
