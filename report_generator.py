@@ -213,6 +213,9 @@ def generate_report(email,token,output_file,logger=None):
 
     write_log(logger,f"Saving {output_file}")
     doc = Document()
+    styles = doc.styles
+    styles["Normal"].font.name = "Calibri"
+    styles["Normal"].font.size = Pt(11)
     # page setting
     section = doc.sections[0]
     section.left_margin = Cm(PageMargins["left"])

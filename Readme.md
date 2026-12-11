@@ -23,5 +23,4 @@ Project Key：UGCS
             click generate report
             wait
 
-    ui:  cursor not working, have a text area under the button to show the logs
     font use Calibri(body)
