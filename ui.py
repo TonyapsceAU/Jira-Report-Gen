@@ -6,6 +6,10 @@ from tkinter import messagebox
 from report_generator import generate_report
 from config import SETTINGS_FILE
 
+def log(text_widget,message):
+    text_widget.insert(tk.END,message + "\n")
+    text_widget.see(tk.END)
+    text_widget.update()
 
 def load_settings():
     if not os.path.exists(SETTINGS_FILE):
@@ -19,7 +23,7 @@ def save_settings(email,token):
         json.dump({"email": email,"token": token},f,indent=2)
 
 
-def on_generate(root,email_entry,token_entry,output_entry):
+def on_generate(email_entry,token_entry,output_entry,log_text):
     email = email_entry.get().strip()
     token = token_entry.get().strip()
     output_file = output_entry.get().strip()
@@ -34,20 +38,18 @@ def on_generate(root,email_entry,token_entry,output_entry):
         return
     save_settings(email,token)
     try:
-        root.config(cursor="wait")
-        root.update()
-        generate_report(email,token,output_file)
-        messagebox.showinfo("Info","Report generated.")
+        log_text.delete("1.0",tk.END)
+        log(log_text,"Starting report generation...")
+        generate_report(email,token,output_file,logger=lambda msg:log(log_text,msg))
+        messagebox.showinfo("Success",f"Report generated:\n\n{output_file}")
     except Exception as ex:
         messagebox.showerror("Error",str(ex))
-    finally:
-        root.config(cursor="")
 
 def launch_ui():
     settings = load_settings()
     root = tk.Tk()
     root.title("Jira Report Generator")
-    root.geometry("600x250")
+    root.geometry("700x450")
     frame = ttk.Frame(root,padding=15)
     frame.pack(fill="both",expand=True)
     ttk.Label(frame,text="Jira Email").grid(row=0,column=0,sticky="w")
@@ -62,9 +64,11 @@ def launch_ui():
     output_entry = ttk.Entry(frame,width=60)
     output_entry.grid(row=2,column=1,pady=5)
     output_entry.insert(0,"Production_Issue_Log.docx")
+    log_text = tk.Text(frame,height=10,width=70)
+    log_text.grid(row=4,column=0,columnspan=2,pady=10,sticky="nsew")
     ttk.Button(
         frame,
         text="Generate Report",
-        command=lambda: on_generate(root,email_entry,token_entry,output_entry)
+        command=lambda: on_generate(email_entry,token_entry,output_entry,log_text)
     ).grid(row=3,column=1,sticky="e",pady=20)
     root.mainloop()

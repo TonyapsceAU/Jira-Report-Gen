@@ -42,7 +42,8 @@ def map_status(jira_status,status_mapping):
         return {"display": jira_status,"color": ""}
     return item
 
-def load_status_mapping():
+def load_status_mapping(logger):
+    write_log(logger,"Loading status mapping...")
     df = pd.read_excel(MappingFile)
     mapping = {}
     for _, row in df.iterrows():
@@ -106,16 +107,18 @@ def adf_to_blocks(node):
 
     return blocks
 
-def download_images(email,token,report):
+def download_images(email,token,report,logger):
     os.makedirs("images",exist_ok=True)
     for attachment in report["attachments"]:
         filename = attachment["filename"]
         filepath = f"{ImageFolder}/{filename}"
+        write_log(logger,f"Downloading {filename}")
         if os.path.exists(filepath):
             continue
         r = requests.get(attachment["content"],auth=(email, token))
         with open(filepath,"wb") as f: f.write(r.content)
         print(f"Downloaded {filename}")
+        write_log(logger,f"Downloaded {filename}")
 
 def adf_to_text(node):
     if not node:
@@ -176,10 +179,13 @@ def render_blocks(cell,blocks):
                 run = paragraph.add_run()
                 run.add_picture(filepath,width=Inches(ImageWidth))
 
+def write_log(logger,msg):
+    if logger:
+        logger(msg)
 
-
-def generate_report(email,token,output_file):
-    status_mapping = load_status_mapping()
+def generate_report(email,token,output_file,logger=None):
+    status_mapping = load_status_mapping(logger)
+    write_log(logger,"Searching Jira...")
     response = requests.get(
         Url,
         auth=(email, token),
@@ -193,17 +199,19 @@ def generate_report(email,token,output_file):
         }
     )
     search_data = response.json()
+    write_log(logger,f"Found {len(search_data['issues'])} issues")
     reports = []
     # download images
     for issue in search_data["issues"]:
         report = parse_issue(issue,status_mapping)
-        download_images(email,token,report)
+        download_images(email,token,report,logger)
         reports.append(report)
 
     if(DEBUG):
         with open("reports.json","w",encoding="utf-8") as f:
             json.dump(reports,f,indent=2,ensure_ascii=False)
 
+    write_log(logger,f"Saving {output_file}")
     doc = Document()
     # page setting
     section = doc.sections[0]
@@ -258,3 +266,4 @@ def generate_report(email,token,output_file):
         render_blocks(row[5],report["replyBlocks"])
     doc.save(output_file)
     print(f"{output_file} generated")
+    write_log(logger,"Done")

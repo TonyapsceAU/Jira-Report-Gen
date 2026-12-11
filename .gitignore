@@ -6,3 +6,8 @@ emailandtoken.py
 *.zip
 Test_Summary.md
 APWMS_Email_Notification_Actions.xlsx
+__pycache__
+*.spec
+build
+dist
+Jira Report Generater
