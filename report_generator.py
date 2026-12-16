@@ -3,6 +3,7 @@ import json
 import re
 from docx import Document
 from docx.image.image import Image as DocxImage
+from docx.enum.section import WD_ORIENT
 from docx.shared import Pt,Inches,Cm
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT,WD_COLOR_INDEX
 from docx.oxml import OxmlElement,parse_xml
@@ -165,26 +166,30 @@ def parse_issue(issue,status_mapping):
         "attachments": attachments
     }
 
-def render_blocks(cell,blocks):
+def render_blocks(cell, blocks, reuse_first_paragraph=False):
+    """Avoid the empty initial paragraph Word creates inside every cell."""
+    first = reuse_first_paragraph
     for block in blocks:
-        if block["type"] == "paragraph":
-            cell.add_paragraph(block["text"])
-        elif block["type"] == "orderedList":
-            cell.add_paragraph(f"{block['order']}. {block['text']}")
-        elif block["type"] == "blank":
-            cell.add_paragraph()
-        elif block["type"] == "image":
-            filepath = (f"images/{block['filename']}")
-            if os.path.exists(filepath):
-                paragraph = (cell.add_paragraph())
-                run = paragraph.add_run()
-                # Fit image to the actual cell width, retaining aspect ratio.
-                # Do not enlarge small images beyond their original size.
-                usable_width = cell.width - Inches(ImageCellPadding)
-                if usable_width <= 0:
-                    raise ValueError("ImageCellPadding must be smaller than the column width")
-                native_width = DocxImage.from_file(filepath).width
-                run.add_picture(filepath, width=min(native_width, usable_width))
+        kind = block.get("type")
+        if first and (kind == "blank" or (kind == "paragraph" and not block.get("text", "").strip())):
+            continue
+        if kind == "image":
+            filepath = os.path.join(ImageFolder, str(block.get("filename") or ""))
+            if not os.path.isfile(filepath):
+                continue
+        paragraph = cell.paragraphs[0] if first else cell.add_paragraph()
+        first = False
+        if kind == "paragraph":
+            paragraph.add_run(block.get("text", ""))
+        elif kind == "orderedList":
+            paragraph.add_run(f"{block['order']}. {block['text']}")
+        elif kind == "image":
+            available = cell.width - Inches(ImageCellPadding)
+            if available <= 0:
+                raise ValueError("ImageCellPadding must be less than the cell width")
+            image_width = DocxImage.from_file(filepath).width
+            paragraph.add_run().add_picture(filepath, width=min(image_width, available))
+        # Blank blocks after the first content are intentionally preserved.
 
 def write_log(logger,msg):
     if logger:
@@ -221,14 +226,31 @@ def generate_report(email,token,output_file,logger=None):
     write_log(logger,f"Saving {output_file}")
     doc = Document()
     styles = doc.styles
-    styles["Normal"].font.name = "Calibri"
-    styles["Normal"].font.size = Pt(11)
+    styles["Normal"].font.name = FontName
+    styles["Normal"].font.size = Pt(FontSize)
     # page setting
     section = doc.sections[0]
-    section.left_margin = Cm(PageMargins["left"])
-    section.right_margin = Cm(PageMargins["right"])
-    section.top_margin = Cm(PageMargins["top"])
-    section.bottom_margin = Cm(PageMargins["bottom"])
+    units = {"inch": Inches, "cm": Cm, "mm": lambda x: Cm(x / 10)}
+    unit = PageUnit.strip().lower()
+    if unit not in units:
+        raise ValueError("PageUnit must be inch, cm or mm")
+    measure = units[unit]
+    orientation = PageOrientation.strip().lower()
+    if orientation not in ("landscape", "portrait"):
+        raise ValueError("PageOrientation must be landscape or portrait")
+    section.orientation = WD_ORIENT.LANDSCAPE if orientation == "landscape" else WD_ORIENT.PORTRAIT
+    if (section.page_width > section.page_height) != (orientation == "landscape"):
+        section.page_width, section.page_height = section.page_height, section.page_width
+    for side in ("top", "bottom", "left", "right"):
+        value = float(PageMargins[side])
+        if value < 0:
+            raise ValueError("Margins cannot be negative")
+        setattr(section, side + "_margin", measure(value))
+    section.gutter = measure(float(Gutter))
+    if GutterPosition.lower() not in ("left", "top"):
+        raise ValueError("GutterPosition must be left or top")
+    if GutterPosition.lower() == "top":
+        section._sectPr.append(OxmlElement("w:gutterAtTop"))
     # title
     generated_date = datetime.now().strftime("%Y-%m-%d")
     title = doc.add_paragraph()
@@ -241,7 +263,7 @@ def generate_report(email,token,output_file,logger=None):
     table = doc.add_table(rows=1,cols=6)
     table.style = "Table Grid"
     if len(TableColumnWidths) != len(TableHeaders) or any(float(w) <= 0 for w in TableColumnWidths):
-        raise ValueError("TableColumnWidths must contain one positive width per column")
+        raise ValueError("TableColumnWidths must have six positive widths")
     table.autofit = False
     for column, width in zip(table.columns, TableColumnWidths):
         column.width = Inches(float(width))
@@ -282,7 +304,18 @@ def generate_report(email,token,output_file,logger=None):
         title_run.bold = True
         cell.add_paragraph()
         render_blocks(row[4],report["descriptionBlocks"])
-        render_blocks(row[5],report["replyBlocks"])
+        render_blocks(row[5],report["replyBlocks"],reuse_first_paragraph=True)
+    for paragraph in doc.paragraphs:
+        for run in paragraph.runs:
+            run.font.name = FontName
+            run.font.size = Pt(FontSize)
+    for report_table in doc.tables:
+        for report_row in report_table.rows:
+            for report_cell in report_row.cells:
+                for paragraph in report_cell.paragraphs:
+                    for run in paragraph.runs:
+                        run.font.name = FontName
+                        run.font.size = Pt(FontSize)
     doc.save(output_file)
     print(f"{output_file} generated")
     write_log(logger,"Done")

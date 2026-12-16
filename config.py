@@ -33,12 +33,12 @@ PageMargins = {
     "right": 0.39
 }
 TableColumnWidths = [
-    0.46,  # No.
-    0.59,  # Report Date
-    0.79,  # Reporter
-    0.59,  # Status
-    2.95,  # Reported Issue and Comment
-    2.95   # ASL Reply
+    0.52,  # No.
+    0.62,  # Report Date
+    0.76,  # Reporter
+    1.00,  # Status
+    3.79,  # Reported Issue and Comment
+    3.79   # ASL Reply
 ]
 # Gutter
 Gutter = 0.0
