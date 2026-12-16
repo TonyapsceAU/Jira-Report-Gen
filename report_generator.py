@@ -164,18 +164,24 @@ def parse_issue(issue,status_mapping):
         "attachments": attachments
     }
 
-def render_blocks(cell,blocks):
+def render_blocks(cell,blocks, reuse_first_paragraph=False):
+    # A Word table cell already contains one paragraph. Reuse it for the
+    # first reply block instead of leaving an empty line above the text.
+    first = reuse_first_paragraph
     for block in blocks:
+        if first and block["type"] == "blank":
+            continue  # Ignore leading blank blocks in the reply.
+        paragraph = cell.paragraphs[0] if first else cell.add_paragraph()
+        first = False
         if block["type"] == "paragraph":
-            cell.add_paragraph(block["text"])
+            paragraph.add_run(block["text"])
         elif block["type"] == "orderedList":
-            cell.add_paragraph(f"{block['order']}. {block['text']}")
+            paragraph.add_run(f"{block['order']}. {block['text']}")
         elif block["type"] == "blank":
-            cell.add_paragraph()
+            pass
         elif block["type"] == "image":
             filepath = (f"images/{block['filename']}")
             if os.path.exists(filepath):
-                paragraph = (cell.add_paragraph())
                 run = paragraph.add_run()
                 run.add_picture(filepath,width=Inches(ImageWidth))
 
@@ -214,8 +220,8 @@ def generate_report(email,token,output_file,logger=None):
     write_log(logger,f"Saving {output_file}")
     doc = Document()
     styles = doc.styles
-    styles["Normal"].font.name = FontName
-    styles["Normal"].font.size = Pt(FontSize)
+    styles["Normal"].font.name = "Calibri"
+    styles["Normal"].font.size = Pt(11)
     # page setting
     section = doc.sections[0]
     section.left_margin = Cm(PageMargins["left"])
@@ -266,19 +272,7 @@ def generate_report(email,token,output_file,logger=None):
         title_run.bold = True
         cell.add_paragraph()
         render_blocks(row[4],report["descriptionBlocks"])
-        render_blocks(row[5],report["replyBlocks"])
-    # Explicitly apply report font to all text, including table cells.
-    for paragraph in doc.paragraphs:
-        for text_run in paragraph.runs:
-            text_run.font.name = FontName
-            text_run.font.size = Pt(FontSize)
-    for report_table in doc.tables:
-        for table_row in report_table.rows:
-            for table_cell in table_row.cells:
-                for paragraph in table_cell.paragraphs:
-                    for text_run in paragraph.runs:
-                        text_run.font.name = FontName
-                        text_run.font.size = Pt(FontSize)
+        render_blocks(row[5],report["replyBlocks"],reuse_first_paragraph=True)
     doc.save(output_file)
     print(f"{output_file} generated")
     write_log(logger,"Done")
