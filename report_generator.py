@@ -4,7 +4,6 @@ import re
 from docx import Document
 from docx.shared import Pt,Inches,Cm
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT,WD_COLOR_INDEX
-from docx.enum.section import WD_ORIENT
 from docx.oxml import OxmlElement,parse_xml
 from docx.oxml.ns import qn,nsdecls
 from datetime import datetime
@@ -215,39 +214,14 @@ def generate_report(email,token,output_file,logger=None):
     write_log(logger,f"Saving {output_file}")
     doc = Document()
     styles = doc.styles
-    styles["Normal"].font.name = "Calibri"
-    styles["Normal"].font.size = Pt(11)
+    styles["Normal"].font.name = FontName
+    styles["Normal"].font.size = Pt(FontSize)
     # page setting
     section = doc.sections[0]
-    unit = PageUnit.strip().lower()
-    units = {"inch": Inches, "cm": Cm, "mm": lambda value: Cm(value / 10)}
-    if unit not in units:
-        raise ValueError("PageUnit must be inch, cm, or mm in config.py")
-    measure = units[unit]
-    orientation = PageOrientation.strip().lower()
-    if orientation not in ("landscape", "portrait"):
-        raise ValueError("PageOrientation must be landscape or portrait in config.py")
-    section.orientation = WD_ORIENT.LANDSCAPE if orientation == "landscape" else WD_ORIENT.PORTRAIT
-    if (section.page_width > section.page_height) != (orientation == "landscape"):
-        section.page_width, section.page_height = section.page_height, section.page_width
-    for side in ("top", "bottom", "left", "right"):
-        value = float(PageMargins[side])
-        if value < 0:
-            raise ValueError(f"PageMargins[{side}] cannot be negative")
-        setattr(section, f"{side}_margin", measure(value))
-    gutter = float(Gutter)
-    if gutter < 0:
-        raise ValueError("Gutter cannot be negative")
-    section.gutter = measure(gutter)
-    gutter_position = GutterPosition.strip().lower()
-    if gutter_position not in ("left", "top"):
-        raise ValueError("GutterPosition must be left or top in config.py")
-    # Word uses left gutter by default; w:gutterAtTop switches it to top.
-    sectPr = section._sectPr
-    for element in sectPr.findall(qn("w:gutterAtTop")):
-        sectPr.remove(element)
-    if gutter_position == "top":
-        sectPr.append(OxmlElement("w:gutterAtTop"))
+    section.left_margin = Cm(PageMargins["left"])
+    section.right_margin = Cm(PageMargins["right"])
+    section.top_margin = Cm(PageMargins["top"])
+    section.bottom_margin = Cm(PageMargins["bottom"])
     # title
     generated_date = datetime.now().strftime("%Y-%m-%d")
     title = doc.add_paragraph()
@@ -293,6 +267,18 @@ def generate_report(email,token,output_file,logger=None):
         cell.add_paragraph()
         render_blocks(row[4],report["descriptionBlocks"])
         render_blocks(row[5],report["replyBlocks"])
+    # Explicitly apply report font to all text, including table cells.
+    for paragraph in doc.paragraphs:
+        for text_run in paragraph.runs:
+            text_run.font.name = FontName
+            text_run.font.size = Pt(FontSize)
+    for report_table in doc.tables:
+        for table_row in report_table.rows:
+            for table_cell in table_row.cells:
+                for paragraph in table_cell.paragraphs:
+                    for text_run in paragraph.runs:
+                        text_run.font.name = FontName
+                        text_run.font.size = Pt(FontSize)
     doc.save(output_file)
     print(f"{output_file} generated")
     write_log(logger,"Done")

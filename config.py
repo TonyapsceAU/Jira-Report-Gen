@@ -16,6 +16,8 @@ TableHeaders = [
 
 
 ReportTitle = "UGCS APWMS Production Issue Log"
+FontName = "Calibri"
+FontSize = 11
 TitleFontSize = 11
 ImageWidth = 3.5
 # Page Settings
