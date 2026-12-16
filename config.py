@@ -19,7 +19,8 @@ ReportTitle = "UGCS APWMS Production Issue Log"
 FontName = "Calibri"
 FontSize = 11
 TitleFontSize = 11
-ImageWidth = 3.5
+# Images automatically fit their table column
+ImageCellPadding = 0.16
 # Page Settings
 PageOrientation = "landscape"  # Options: "landscape" or "portrait"
 # Unit: "inch", "cm", or "mm"
@@ -31,6 +32,14 @@ PageMargins = {
     "left": 0.39,
     "right": 0.39
 }
+TableColumnWidths = [
+    0.46,  # No.
+    0.59,  # Report Date
+    0.79,  # Reporter
+    0.59,  # Status
+    2.95,  # Reported Issue and Comment
+    2.95   # ASL Reply
+]
 # Gutter
 Gutter = 0.0
 GutterPosition = "left"

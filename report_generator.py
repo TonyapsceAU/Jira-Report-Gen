@@ -2,6 +2,7 @@ import requests
 import json
 import re
 from docx import Document
+from docx.image.image import Image as DocxImage
 from docx.shared import Pt,Inches,Cm
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT,WD_COLOR_INDEX
 from docx.oxml import OxmlElement,parse_xml
@@ -164,26 +165,26 @@ def parse_issue(issue,status_mapping):
         "attachments": attachments
     }
 
-def render_blocks(cell,blocks, reuse_first_paragraph=False):
-    # A Word table cell already contains one paragraph. Reuse it for the
-    # first reply block instead of leaving an empty line above the text.
-    first = reuse_first_paragraph
+def render_blocks(cell,blocks):
     for block in blocks:
-        if first and block["type"] == "blank":
-            continue  # Ignore leading blank blocks in the reply.
-        paragraph = cell.paragraphs[0] if first else cell.add_paragraph()
-        first = False
         if block["type"] == "paragraph":
-            paragraph.add_run(block["text"])
+            cell.add_paragraph(block["text"])
         elif block["type"] == "orderedList":
-            paragraph.add_run(f"{block['order']}. {block['text']}")
+            cell.add_paragraph(f"{block['order']}. {block['text']}")
         elif block["type"] == "blank":
-            pass
+            cell.add_paragraph()
         elif block["type"] == "image":
             filepath = (f"images/{block['filename']}")
             if os.path.exists(filepath):
+                paragraph = (cell.add_paragraph())
                 run = paragraph.add_run()
-                run.add_picture(filepath,width=Inches(ImageWidth))
+                # Fit image to the actual cell width, retaining aspect ratio.
+                # Do not enlarge small images beyond their original size.
+                usable_width = cell.width - Inches(ImageCellPadding)
+                if usable_width <= 0:
+                    raise ValueError("ImageCellPadding must be smaller than the column width")
+                native_width = DocxImage.from_file(filepath).width
+                run.add_picture(filepath, width=min(native_width, usable_width))
 
 def write_log(logger,msg):
     if logger:
@@ -239,6 +240,11 @@ def generate_report(email,token,output_file,logger=None):
     # table setting
     table = doc.add_table(rows=1,cols=6)
     table.style = "Table Grid"
+    if len(TableColumnWidths) != len(TableHeaders) or any(float(w) <= 0 for w in TableColumnWidths):
+        raise ValueError("TableColumnWidths must contain one positive width per column")
+    table.autofit = False
+    for column, width in zip(table.columns, TableColumnWidths):
+        column.width = Inches(float(width))
     header = table.rows[0].cells
     header[0].text = "No."
     header[1].text = "Report Date"
@@ -253,9 +259,13 @@ def generate_report(email,token,output_file,logger=None):
         p = cell.paragraphs[0]
         run = p.add_run(text)
         run.bold = True
+    for cell, width in zip(table.rows[0].cells, TableColumnWidths):
+        cell.width = Inches(float(width))
     set_repeat_table_header(table.rows[0])
     for report in reports:
         row = table.add_row().cells
+        for cell, width in zip(row, TableColumnWidths):
+            cell.width = Inches(float(width))
         row[0].text = f"{report['no']}."
         row[1].text = str(report["reportDate"])
         row[2].text = str(report["reporter"])
@@ -272,7 +282,7 @@ def generate_report(email,token,output_file,logger=None):
         title_run.bold = True
         cell.add_paragraph()
         render_blocks(row[4],report["descriptionBlocks"])
-        render_blocks(row[5],report["replyBlocks"],reuse_first_paragraph=True)
+        render_blocks(row[5],report["replyBlocks"])
     doc.save(output_file)
     print(f"{output_file} generated")
     write_log(logger,"Done")

@@ -265,6 +265,5 @@ Current version: MVP
 
 
 # road map 
-Remove the unnecessary top line in Team Reply column
 
 
