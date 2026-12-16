@@ -13,7 +13,6 @@ from emailandtoken import *
 import os
 import pandas as pd
 
-
 def apply_status_highlight(run,highlight_name):
     if not highlight_name:
         return
@@ -220,16 +219,35 @@ def generate_report(email,token,output_file,logger=None):
     styles["Normal"].font.size = Pt(11)
     # page setting
     section = doc.sections[0]
+    unit = PageUnit.strip().lower()
+    units = {"inch": Inches, "cm": Cm, "mm": lambda value: Cm(value / 10)}
+    if unit not in units:
+        raise ValueError("PageUnit must be inch, cm, or mm in config.py")
+    measure = units[unit]
     orientation = PageOrientation.strip().lower()
     if orientation not in ("landscape", "portrait"):
         raise ValueError("PageOrientation must be landscape or portrait in config.py")
-    section.orientation = (WD_ORIENT.LANDSCAPE if orientation == "landscape" else WD_ORIENT.PORTRAIT)
-    if orientation == "landscape":
-        section.page_width, section.page_height = (section.page_height,section.page_width)
-    section.left_margin = Cm(PageMargins["left"])
-    section.right_margin = Cm(PageMargins["right"])
-    section.top_margin = Cm(PageMargins["top"])
-    section.bottom_margin = Cm(PageMargins["bottom"])
+    section.orientation = WD_ORIENT.LANDSCAPE if orientation == "landscape" else WD_ORIENT.PORTRAIT
+    if (section.page_width > section.page_height) != (orientation == "landscape"):
+        section.page_width, section.page_height = section.page_height, section.page_width
+    for side in ("top", "bottom", "left", "right"):
+        value = float(PageMargins[side])
+        if value < 0:
+            raise ValueError(f"PageMargins[{side}] cannot be negative")
+        setattr(section, f"{side}_margin", measure(value))
+    gutter = float(Gutter)
+    if gutter < 0:
+        raise ValueError("Gutter cannot be negative")
+    section.gutter = measure(gutter)
+    gutter_position = GutterPosition.strip().lower()
+    if gutter_position not in ("left", "top"):
+        raise ValueError("GutterPosition must be left or top in config.py")
+    # Word uses left gutter by default; w:gutterAtTop switches it to top.
+    sectPr = section._sectPr
+    for element in sectPr.findall(qn("w:gutterAtTop")):
+        sectPr.remove(element)
+    if gutter_position == "top":
+        sectPr.append(OxmlElement("w:gutterAtTop"))
     # title
     generated_date = datetime.now().strftime("%Y-%m-%d")
     title = doc.add_paragraph()

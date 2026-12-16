@@ -15,12 +15,23 @@ TableHeaders = [
 ]
 
 
-PageOrientation = "landscape"  # Options: "landscape" or "portrait"
 ReportTitle = "UGCS APWMS Production Issue Log"
 TitleFontSize = 11
-PageMargins = {"top":1.0,"bottom":1.0,"left":0.8,"right":0.8}
 ImageWidth = 3.5
-
+# Page Settings
+PageOrientation = "landscape"  # Options: "landscape" or "portrait"
+# Unit: "inch", "cm", or "mm"
+PageUnit = "inch"
+# Margins
+PageMargins = {
+    "top": 0.32,
+    "bottom": 0.32,
+    "left": 0.39,
+    "right": 0.39
+}
+# Gutter
+Gutter = 0.0
+GutterPosition = "left"
 
 
 
