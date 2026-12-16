@@ -261,3 +261,14 @@ Check:
 # Version
 
 Current version: MVP
+
+
+
+# road map 
+Remove the unnecessary top line in Team Reply column
+Font: Calibri
+Font size: 11
+page setting : 
+    orientation = landscape
+    margin = top & bottom .32inch, left & right .39inch, gutter position left
+

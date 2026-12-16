@@ -4,6 +4,7 @@ import re
 from docx import Document
 from docx.shared import Pt,Inches,Cm
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT,WD_COLOR_INDEX
+from docx.enum.section import WD_ORIENT
 from docx.oxml import OxmlElement,parse_xml
 from docx.oxml.ns import qn,nsdecls
 from datetime import datetime
@@ -11,6 +12,7 @@ from config import *
 from emailandtoken import *
 import os
 import pandas as pd
+
 
 def apply_status_highlight(run,highlight_name):
     if not highlight_name:
@@ -218,6 +220,12 @@ def generate_report(email,token,output_file,logger=None):
     styles["Normal"].font.size = Pt(11)
     # page setting
     section = doc.sections[0]
+    orientation = PageOrientation.strip().lower()
+    if orientation not in ("landscape", "portrait"):
+        raise ValueError("PageOrientation must be landscape or portrait in config.py")
+    section.orientation = (WD_ORIENT.LANDSCAPE if orientation == "landscape" else WD_ORIENT.PORTRAIT)
+    if orientation == "landscape":
+        section.page_width, section.page_height = (section.page_height,section.page_width)
     section.left_margin = Cm(PageMargins["left"])
     section.right_margin = Cm(PageMargins["right"])
     section.top_margin = Cm(PageMargins["top"])
