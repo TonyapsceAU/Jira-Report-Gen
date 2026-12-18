@@ -38,11 +38,19 @@ def set_repeat_table_header(row):
     tblHeader.set(qn('w:val'),"true")
     trPr.append(tblHeader)
 
-def map_status(jira_status,status_mapping):
-    item = status_mapping.get(jira_status.upper(),jira_status)
-    if not item:
-        return {"display": jira_status,"color": ""}
-    return item
+def map_status(jira_status, status_mapping):
+    item = status_mapping.get(jira_status.upper())
+
+    if not isinstance(item, dict):
+        return {
+            "display": jira_status,
+            "color": ""
+        }
+
+    return {
+        "display": item.get("display", jira_status),
+        "color": item.get("color", "")
+    }
 
 def load_status_mapping(logger):
     write_log(logger,"Loading status mapping...")

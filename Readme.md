@@ -65,6 +65,11 @@ dist/
 └── Jira Report Generator.exe
 ```
 
+Clear:
+build - build folder , dist folder , .spec
+gen datas - image folder
+
+
 ---
 
 # Obtain a Jira API Token
@@ -260,10 +265,9 @@ Check:
 
 # Version
 
-Current version: MVP
-
-
 
 # road map 
-
+Clear:
+build - build folder , dist folder , .spec
+gen datas - image folder,log .docx
 
