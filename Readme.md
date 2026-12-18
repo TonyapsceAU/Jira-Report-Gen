@@ -51,9 +51,11 @@ pip install pyinstaller
 ```
 
 ## Build
-Double click build.bat
 
-or
+Double-click `build.bat` to build the executable.
+
+Alternatively, run:
+
 ```bash
 python -m PyInstaller --onefile --windowed --name "Jira Report Generator" main.py
 ```
@@ -65,10 +67,41 @@ dist/
 └── Jira Report Generator.exe
 ```
 
-Clear:
-build - build folder , dist folder , .spec
-gen datas - image folder
+## Cleanup
 
+Two batch files are available for cleaning generated files.
+
+### 1. buildClear.bat
+
+Double-click `buildClear.bat` to remove PyInstaller build files.
+
+The following items will be deleted:
+
+- `build/` folder
+- `dist/` folder
+- All `.spec` files in the project root
+
+**Note:** This will also delete the generated EXE inside the `dist/` folder.
+
+### 2. GenDatasClear.bat
+
+Double-click `GenDatasClear.bat` to remove generated report data.
+
+The following items will be deleted:
+
+- `images/` folder and all its contents
+- All `.docx` files in the project root
+
+The script will ask for confirmation before deleting files.
+
+### Cleanup Summary
+
+| Batch File | Files / Folders Removed |
+|---|---|
+| `buildClear.bat` | `build/`, `dist/`, `*.spec` |
+| `GenDatasClear.bat` | `images/`, `*.docx` |
+
+**Warning:** Deleted files cannot be recovered through these scripts. Back up important reports before running cleanup.
 
 ---
 
@@ -267,7 +300,4 @@ Check:
 
 
 # road map 
-Clear:
-buildClear.bat - folder(build,dist),  .spec
-GenDatasClear.bat - folder(image) , .docx
 

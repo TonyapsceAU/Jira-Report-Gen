@@ -1,329 +1,346 @@
-import requests
-import json
-import re
-from docx import Document
-from docx.image.image import Image as DocxImage
-from docx.enum.section import WD_ORIENT
-from docx.shared import Pt,Inches,Cm
-from docx.enum.text import WD_PARAGRAPH_ALIGNMENT,WD_COLOR_INDEX
-from docx.oxml import OxmlElement,parse_xml
-from docx.oxml.ns import qn,nsdecls
-from datetime import datetime
-from config import *
+import requests 
+import json 
+import re 
+from docx import Document 
+from docx .image .image import Image as DocxImage 
+from docx .enum .section import WD_ORIENT 
+from docx .shared import Pt ,Inches ,Cm 
+from docx .enum .text import WD_PARAGRAPH_ALIGNMENT ,WD_COLOR_INDEX 
+from docx .oxml import OxmlElement ,parse_xml 
+from docx .oxml .ns import qn ,nsdecls 
+from datetime import datetime 
 from emailandtoken import *
-import os
-import pandas as pd
+import os 
+import pandas as pd 
+import sys 
+from pathlib import Path 
+from types import SimpleNamespace 
 
-def apply_status_highlight(run,highlight_name):
-    if not highlight_name:
-        return
-    highlight = getattr(WD_COLOR_INDEX,highlight_name.upper(),None)
-    if highlight:
-        run.font.highlight_color = (highlight)
+CONFIG_DIR =(Path (sys .executable ).resolve ().parent if getattr (sys ,"frozen",False )
+else Path (__file__ ).resolve ().parent )
+CONFIG_PATH =CONFIG_DIR /"config.json"
 
-def set_run_shading(run,color):
-    if not color:
-        return
-    shading = parse_xml(rf'<w:shd {nsdecls("w")} 'rf'w:fill="{color.upper()}"/>')
-    run._r.get_or_add_rPr().append(shading)
+def load_config ():
+    with CONFIG_PATH .open (encoding ="utf-8")as file :
+        data =json .load (file )
+    return SimpleNamespace (**{
+    section :SimpleNamespace (**values )for section ,values in data .items ()
+    })
 
-def set_cell_color(cell,color):
-    if not color:return
-    shading = parse_xml(rf'<w:shd {nsdecls("w")} 'rf'w:fill="{color.upper()}"/>')
-    cell._tc.get_or_add_tcPr().append(shading)
+config =load_config ()
 
-def set_repeat_table_header(row):
-    trPr = row._tr.get_or_add_trPr()
-    tblHeader = OxmlElement('w:tblHeader')
-    tblHeader.set(qn('w:val'),"true")
-    trPr.append(tblHeader)
+def apply_status_highlight (run ,highlight_name ):
+    if not highlight_name :
+        return 
+    highlight =getattr (WD_COLOR_INDEX ,highlight_name .upper (),None )
+    if highlight :
+        run .font .highlight_color =(highlight )
 
-def map_status(jira_status, status_mapping):
-    item = status_mapping.get(jira_status.upper())
+def set_run_shading (run ,color ):
+    if not color :
+        return 
+    shading =parse_xml (rf'<w:shd {nsdecls ("w")} ' rf'w:fill="{color .upper ()}"/>')
+    run ._r .get_or_add_rPr ().append (shading )
 
-    if not isinstance(item, dict):
+def set_cell_color (cell ,color ):
+    if not color :return 
+    shading =parse_xml (rf'<w:shd {nsdecls ("w")} ' rf'w:fill="{color .upper ()}"/>')
+    cell ._tc .get_or_add_tcPr ().append (shading )
+
+def set_repeat_table_header (row ):
+    trPr =row ._tr .get_or_add_trPr ()
+    tblHeader =OxmlElement ('w:tblHeader')
+    tblHeader .set (qn ('w:val'),"true")
+    trPr .append (tblHeader )
+
+def map_status (jira_status ,status_mapping ):
+    item =status_mapping .get (jira_status .upper ())
+
+    if not isinstance (item ,dict ):
         return {
-            "display": jira_status,
-            "color": ""
+        "display":jira_status ,
+        "color":""
         }
 
     return {
-        "display": item.get("display", jira_status),
-        "color": item.get("color", "")
+    "display":item .get ("display",jira_status ),
+    "color":item .get ("color","")
     }
 
-def load_status_mapping(logger):
-    write_log(logger,"Loading status mapping...")
-    df = pd.read_excel(MappingFile)
-    mapping = {}
-    for _, row in df.iterrows():
-        jira_status = str(row["Jira"]).strip().upper()
-        export_status = str(row["Export Display"]).strip()
-        highlight_color = ""
-        if pd.notna(row.iloc[3]):
-            highlight_color = str(row.iloc[3]).strip()
-        mapping[jira_status] = {"display": export_status,"color": highlight_color}
-    return mapping
+def load_status_mapping (logger ):
+    write_log (logger ,"Loading status mapping...")
+    df =pd .read_excel (config.data_sources.mapping_file )
+    mapping ={}
+    for _ ,row in df .iterrows ():
+        jira_status =str (row ["Jira"]).strip ().upper ()
+        export_status =str (row ["Export Display"]).strip ()
+        highlight_color =""
+        if pd .notna (row .iloc [3 ]):
+            highlight_color =str (row .iloc [3 ]).strip ()
+        mapping [jira_status ]={"display":export_status ,"color":highlight_color }
+    return mapping 
 
-def adf_to_blocks(node):
-    blocks = []
-    if not node:
-        return blocks
-    if isinstance(node, dict):
-        node_type = node.get("type")
+def adf_to_blocks (node ):
+    blocks =[]
+    if not node :
+        return blocks 
+    if isinstance (node ,dict ):
+        node_type =node .get ("type")
         # paragraph
-        if node_type == "paragraph":
-            raw_text = adf_to_text(node)
-            text = raw_text.strip()
-            if text:
-                blocks.append({
-                    "type": "paragraph",
-                    "text": text
+        if node_type =="paragraph":
+            raw_text =adf_to_text (node )
+            text =raw_text .strip ()
+            if text :
+                blocks .append ({
+                "type":"paragraph",
+                "text":text 
                 })
-            else:
-                blocks.append({
-                    "type": "blank"
+            else :
+                blocks .append ({
+                "type":"blank"
                 })
-            return blocks
-        # ordered list
-        elif node_type == "orderedList":
-            order = (node.get("attrs",{}).get("order",1))
-            for item in node.get("content",[]):
-                text = adf_to_text(item).strip()
-                if text:
-                    blocks.append({
-                        "type": "orderedList",
-                        "order": order,
-                        "text": text
+            return blocks 
+            # ordered list
+        elif node_type =="orderedList":
+            order =(node .get ("attrs",{}).get ("order",1 ))
+            for item in node .get ("content",[]):
+                text =adf_to_text (item ).strip ()
+                if text :
+                    blocks .append ({
+                    "type":"orderedList",
+                    "order":order ,
+                    "text":text 
                     })
-                order += 1
-            return blocks
-            
-        # image
-        elif node_type == "media":
-            attrs = node.get("attrs",{})
-            blocks.append({
-                "type": "image",
-                "filename":attrs.get("alt"),
-                "id":attrs.get("id")
+                order +=1 
+            return blocks 
+
+            # image
+        elif node_type =="media":
+            attrs =node .get ("attrs",{})
+            blocks .append ({
+            "type":"image",
+            "filename":attrs .get ("alt"),
+            "id":attrs .get ("id")
             })
-            return blocks
-        for child in node.get("content",[]):
-            blocks.extend(adf_to_blocks(child))
+            return blocks 
+        for child in node .get ("content",[]):
+            blocks .extend (adf_to_blocks (child ))
 
-    elif isinstance(node, list):        
-        for item in node:
-            blocks.extend(adf_to_blocks(item))
+    elif isinstance (node ,list ):
+        for item in node :
+            blocks .extend (adf_to_blocks (item ))
 
-    return blocks
+    return blocks 
 
-def download_images(email,token,report,logger):
-    os.makedirs("images",exist_ok=True)
-    for attachment in report["attachments"]:
-        filename = attachment["filename"]
-        filepath = f"{ImageFolder}/{filename}"
-        write_log(logger,f"Downloading {filename}")
-        if os.path.exists(filepath):
-            continue
-        r = requests.get(attachment["content"],auth=(email, token))
-        with open(filepath,"wb") as f: f.write(r.content)
-        print(f"Downloaded {filename}")
-        write_log(logger,f"Downloaded {filename}")
+def download_images (email ,token ,report ,logger ):
+    os .makedirs ("images",exist_ok =True )
+    for attachment in report ["attachments"]:
+        filename =attachment ["filename"]
+        filepath =f"{config.dev_tools.image_folder }/{filename }"
+        write_log (logger ,f"Downloading {filename }")
+        if os .path .exists (filepath ):
+            continue 
+        r =requests .get (attachment ["content"],auth =(email ,token ))
+        with open (filepath ,"wb")as f :f .write (r .content )
+        print (f"Downloaded {filename }")
+        write_log (logger ,f"Downloaded {filename }")
 
-def adf_to_text(node):
-    if not node:
+def adf_to_text (node ):
+    if not node :
         return ""
-    result = []
-    if isinstance(node, dict):
-        if node.get("type") == "text":
-            return node.get("text", "")
-        for item in node.get("content", []):
-            result.append(adf_to_text(item))
-        if node.get("type") == "paragraph":
-            result.append("\n")
-        if node.get("type") == "listItem":
-            result.append("\n")
-    elif isinstance(node, list):
-        for item in node:
-            result.append(adf_to_text(item))
-    return "".join(result)
+    result =[]
+    if isinstance (node ,dict ):
+        if node .get ("type")=="text":
+            return node .get ("text","")
+        for item in node .get ("content",[]):
+            result .append (adf_to_text (item ))
+        if node .get ("type")=="paragraph":
+            result .append ("\n")
+        if node .get ("type")=="listItem":
+            result .append ("\n")
+    elif isinstance (node ,list ):
+        for item in node :
+            result .append (adf_to_text (item ))
+    return "".join (result )
 
-def parse_issue(issue,status_mapping):
-    fields = issue["fields"]
-    attachments = fields.get("attachment",[])
-    summary = fields["summary"]
-    m = re.search(r"\[PROD issue\]\s*(\d+)\.\s*(.*)",summary)
-    if m:
-        no = m.group(1)
-        title = m.group(2)
-    else:
-        no = ""
-        title = summary
-    description_adf = fields.get("description")
-    reply_adf = fields.get("customfield_10402")
-    status_info = map_status(fields["status"]["name"],status_mapping)
+def parse_issue (issue ,status_mapping ):
+    fields =issue ["fields"]
+    attachments =fields .get ("attachment",[])
+    summary =fields ["summary"]
+    m =re .search (r"\[PROD issue\]\s*(\d+)\.\s*(.*)",summary )
+    if m :
+        no =m .group (1 )
+        title =m .group (2 )
+    else :
+        no =""
+        title =summary 
+    description_adf =fields .get ("description")
+    reply_adf =fields .get ("customfield_10402")
+    status_info =map_status (fields ["status"]["name"],status_mapping )
     return {
-        "no": no,
-        "reportDate": fields.get("customfield_10785"),
-        "reporter": fields.get("customfield_10360"),
-        "status": status_info["display"],
-        "statusColor": status_info["color"],
-        "title": title,
-        "descriptionBlocks":adf_to_blocks(description_adf),
-        "replyBlocks": adf_to_blocks(reply_adf),
-        "attachments": attachments
+    "no":no ,
+    "reportDate":fields .get ("customfield_10785"),
+    "reporter":fields .get ("customfield_10360"),
+    "status":status_info ["display"],
+    "statusColor":status_info ["color"],
+    "title":title ,
+    "descriptionBlocks":adf_to_blocks (description_adf ),
+    "replyBlocks":adf_to_blocks (reply_adf ),
+    "attachments":attachments 
     }
 
-def render_blocks(cell, blocks, reuse_first_paragraph=False):
+def render_blocks (cell ,blocks ,reuse_first_paragraph =False ):
     """Avoid the empty initial paragraph Word creates inside every cell."""
-    first = reuse_first_paragraph
-    for block in blocks:
-        kind = block.get("type")
-        if first and (kind == "blank" or (kind == "paragraph" and not block.get("text", "").strip())):
-            continue
-        if kind == "image":
-            filepath = os.path.join(ImageFolder, str(block.get("filename") or ""))
-            if not os.path.isfile(filepath):
-                continue
-        paragraph = cell.paragraphs[0] if first else cell.add_paragraph()
-        first = False
-        if kind == "paragraph":
-            paragraph.add_run(block.get("text", ""))
-        elif kind == "orderedList":
-            paragraph.add_run(f"{block['order']}. {block['text']}")
-        elif kind == "image":
-            available = cell.width - Inches(ImageCellPadding)
-            if available <= 0:
-                raise ValueError("ImageCellPadding must be less than the cell width")
-            image_width = DocxImage.from_file(filepath).width
-            paragraph.add_run().add_picture(filepath, width=min(image_width, available))
-        # Blank blocks after the first content are intentionally preserved.
+    first =reuse_first_paragraph 
+    for block in blocks :
+        kind =block .get ("type")
+        if first and (kind =="blank"or (kind =="paragraph"and not block .get ("text","").strip ())):
+            continue 
+        if kind =="image":
+            filepath =os .path .join (config.dev_tools.image_folder ,str (block .get ("filename")or ""))
+            if not os .path .isfile (filepath ):
+                continue 
+        paragraph =cell .paragraphs [0 ]if first else cell .add_paragraph ()
+        first =False 
+        if kind =="paragraph":
+            paragraph .add_run (block .get ("text",""))
+        elif kind =="orderedList":
+            paragraph .add_run (f"{block ['order']}. {block ['text']}")
+        elif kind =="image":
+            available =cell .width -Inches (config.report_settings.image_cell_padding )
+            if available <=0 :
+                raise ValueError ("ImageCellPadding must be less than the cell width")
+            image_width =DocxImage .from_file (filepath ).width 
+            paragraph .add_run ().add_picture (filepath ,width =min (image_width ,available ))
+            # Blank blocks after the first content are intentionally preserved.
 
-def write_log(logger,msg):
-    if logger:
-        logger(msg)
+def write_log (logger ,msg ):
+    if logger :
+        logger (msg )
 
-def generate_report(email,token,output_file,logger=None):
-    status_mapping = load_status_mapping(logger)
-    write_log(logger,"Searching Jira...")
-    response = requests.get(
-        Url,
-        auth=(email, token),
-        params={
-            "jql": jql,
-            "maxResults": maxResults,
-            "fields":DataFields
-        },
-        headers={
-            "Accept": "application/json"
-        }
+def generate_report (email ,token ,output_file ,logger =None ):
+    global config
+    config = load_config()
+    status_mapping =load_status_mapping (logger )
+    write_log (logger ,"Searching Jira...")
+    response =requests .get (
+    config.data_sources.url ,
+    auth =(email ,token ),
+    params ={
+    "jql":config.data_sources.jql ,
+    "maxResults":config.data_sources.max_results ,
+    "fields":config.data_sources.data_fields 
+    },
+    headers ={
+    "Accept":"application/json"
+    }
     )
-    search_data = response.json()
-    write_log(logger,f"Found {len(search_data['issues'])} issues")
-    reports = []
+    search_data =response .json ()
+    write_log (logger ,f"Found {len (search_data ['issues'])} issues")
+    reports =[]
     # download images
-    for issue in search_data["issues"]:
-        report = parse_issue(issue,status_mapping)
-        download_images(email,token,report,logger)
-        reports.append(report)
+    for issue in search_data ["issues"]:
+        report =parse_issue (issue ,status_mapping )
+        download_images (email ,token ,report ,logger )
+        reports .append (report )
 
-    if(DEBUG):
-        with open("reports.json","w",encoding="utf-8") as f:
-            json.dump(reports,f,indent=2,ensure_ascii=False)
+    if (config.dev_tools.debug ):
+        with open ("reports.json","w",encoding ="utf-8")as f :
+            json .dump (reports ,f ,indent =2 ,ensure_ascii =False )
 
-    write_log(logger,f"Saving {output_file}")
-    doc = Document()
-    styles = doc.styles
-    styles["Normal"].font.name = FontName
-    styles["Normal"].font.size = Pt(FontSize)
+    write_log (logger ,f"Saving {output_file }")
+    doc =Document ()
+    styles =doc .styles 
+    styles ["Normal"].font .name =config.report_settings.font_name 
+    styles ["Normal"].font .size =Pt (config.report_settings.font_size )
     # page setting
-    section = doc.sections[0]
-    units = {"inch": Inches, "cm": Cm, "mm": lambda x: Cm(x / 10)}
-    unit = PageUnit.strip().lower()
-    if unit not in units:
-        raise ValueError("PageUnit must be inch, cm or mm")
-    measure = units[unit]
-    orientation = PageOrientation.strip().lower()
-    if orientation not in ("landscape", "portrait"):
-        raise ValueError("PageOrientation must be landscape or portrait")
-    section.orientation = WD_ORIENT.LANDSCAPE if orientation == "landscape" else WD_ORIENT.PORTRAIT
-    if (section.page_width > section.page_height) != (orientation == "landscape"):
-        section.page_width, section.page_height = section.page_height, section.page_width
-    for side in ("top", "bottom", "left", "right"):
-        value = float(PageMargins[side])
-        if value < 0:
-            raise ValueError("Margins cannot be negative")
-        setattr(section, side + "_margin", measure(value))
-    section.gutter = measure(float(Gutter))
-    if GutterPosition.lower() not in ("left", "top"):
-        raise ValueError("GutterPosition must be left or top")
-    if GutterPosition.lower() == "top":
-        section._sectPr.append(OxmlElement("w:gutterAtTop"))
-    # title
-    generated_date = datetime.now().strftime("%Y-%m-%d")
-    title = doc.add_paragraph()
-    run = title.add_run(f"{ReportTitle} (last updates {generated_date})")
-    run.bold = True
-    run.underline = True
-    run.font.size = Pt(TitleFontSize)
+    section =doc .sections [0 ]
+    units ={"inch":Inches ,"cm":Cm ,"mm":lambda x :Cm (x /10 )}
+    unit =config.report_settings.page_unit .strip ().lower ()
+    if unit not in units :
+        raise ValueError ("PageUnit must be inch, cm or mm")
+    measure =units [unit ]
+    orientation =config.report_settings.page_orientation .strip ().lower ()
+    if orientation not in ("landscape","portrait"):
+        raise ValueError ("PageOrientation must be landscape or portrait")
+    section .orientation =WD_ORIENT .LANDSCAPE if orientation =="landscape"else WD_ORIENT .PORTRAIT 
+    if (section .page_width >section .page_height )!=(orientation =="landscape"):
+        section .page_width ,section .page_height =section .page_height ,section .page_width 
+    for side in ("top","bottom","left","right"):
+        value =float (config.report_settings.page_margins [side ])
+        if value <0 :
+            raise ValueError ("Margins cannot be negative")
+        setattr (section ,side +"_margin",measure (value ))
+    section .gutter =measure (float (config.report_settings.gutter ))
+    if config.report_settings.gutter_position .lower ()not in ("left","top"):
+        raise ValueError ("GutterPosition must be left or top")
+    if config.report_settings.gutter_position .lower ()=="top":
+        section ._sectPr .append (OxmlElement ("w:gutterAtTop"))
+        # title
+    generated_date =datetime .now ().strftime ("%Y-%m-%d")
+    title =doc .add_paragraph ()
+    run =title .add_run (f"{config.report_settings.report_title } (last updates {generated_date })")
+    run .bold =True 
+    run .underline =True 
+    run .font .size =Pt (config.report_settings.title_font_size )
     # table
     # table setting
-    table = doc.add_table(rows=1,cols=6)
-    table.style = "Table Grid"
-    if len(TableColumnWidths) != len(TableHeaders) or any(float(w) <= 0 for w in TableColumnWidths):
-        raise ValueError("TableColumnWidths must have six positive widths")
-    table.autofit = False
-    for column, width in zip(table.columns, TableColumnWidths):
-        column.width = Inches(float(width))
-    header = table.rows[0].cells
-    header[0].text = "No."
-    header[1].text = "Report Date"
-    header[2].text = "Reporter"
-    header[3].text = "Status"
-    header[4].text = "Reported Issue and Comment"
-    header[5].text = "ASL Reply"
+    table =doc .add_table (rows =1 ,cols =6 )
+    table .style ="Table Grid"
+    if len (config.report_settings.table_column_widths )!=len (config.report_settings.table_headers )or any (float (w )<=0 for w in config.report_settings.table_column_widths ):
+        raise ValueError ("TableColumnWidths must have six positive widths")
+    table .autofit =False 
+    for column ,width in zip (table .columns ,config.report_settings.table_column_widths ):
+        column .width =Inches (float (width ))
+    header =table .rows [0 ].cells 
+    header [0 ].text ="No."
+    header [1 ].text ="Report Date"
+    header [2 ].text ="Reporter"
+    header [3 ].text ="Status"
+    header [4 ].text ="Reported Issue and Comment"
+    header [5 ].text ="ASL Reply"
     # table filling
-    for i, text in enumerate(TableHeaders):
-        cell = header[i]
-        cell.text = ""
-        p = cell.paragraphs[0]
-        run = p.add_run(text)
-        run.bold = True
-    for cell, width in zip(table.rows[0].cells, TableColumnWidths):
-        cell.width = Inches(float(width))
-    set_repeat_table_header(table.rows[0])
-    for report in reports:
-        row = table.add_row().cells
-        for cell, width in zip(row, TableColumnWidths):
-            cell.width = Inches(float(width))
-        row[0].text = f"{report['no']}."
-        row[1].text = str(report["reportDate"])
-        row[2].text = str(report["reporter"])
+    for i ,text in enumerate (config.report_settings.table_headers ):
+        cell =header [i ]
+        cell .text =""
+        p =cell .paragraphs [0 ]
+        run =p .add_run (text )
+        run .bold =True 
+    for cell ,width in zip (table .rows [0 ].cells ,config.report_settings.table_column_widths ):
+        cell .width =Inches (float (width ))
+    set_repeat_table_header (table .rows [0 ])
+    for report in reports :
+        row =table .add_row ().cells 
+        for cell ,width in zip (row ,config.report_settings.table_column_widths ):
+            cell .width =Inches (float (width ))
+        row [0 ].text =f"{report ['no']}."
+        row [1 ].text =str (report ["reportDate"])
+        row [2 ].text =str (report ["reporter"])
 
-        status_cell = row[3]
-        status_cell.text = ""
-        p = status_cell.paragraphs[0]
-        run = p.add_run(report["status"])
-        apply_status_highlight(run,report["statusColor"])
+        status_cell =row [3 ]
+        status_cell .text =""
+        p =status_cell .paragraphs [0 ]
+        run =p .add_run (report ["status"])
+        apply_status_highlight (run ,report ["statusColor"])
 
-        cell = row[4]
-        title_paragraph = cell.paragraphs[0]
-        title_run = title_paragraph.add_run(report["title"])
-        title_run.bold = True
-        cell.add_paragraph()
-        render_blocks(row[4],report["descriptionBlocks"])
-        render_blocks(row[5],report["replyBlocks"],reuse_first_paragraph=True)
-    for paragraph in doc.paragraphs:
-        for run in paragraph.runs:
-            run.font.name = FontName
-            run.font.size = Pt(FontSize)
-    for report_table in doc.tables:
-        for report_row in report_table.rows:
-            for report_cell in report_row.cells:
-                for paragraph in report_cell.paragraphs:
-                    for run in paragraph.runs:
-                        run.font.name = FontName
-                        run.font.size = Pt(FontSize)
-    doc.save(output_file)
-    print(f"{output_file} generated")
-    write_log(logger,"Done")
+        cell =row [4 ]
+        title_paragraph =cell .paragraphs [0 ]
+        title_run =title_paragraph .add_run (report ["title"])
+        title_run .bold =True 
+        cell .add_paragraph ()
+        render_blocks (row [4 ],report ["descriptionBlocks"])
+        render_blocks (row [5 ],report ["replyBlocks"],reuse_first_paragraph =True )
+    for paragraph in doc .paragraphs :
+        for run in paragraph .runs :
+            run .font .name =config.report_settings.font_name 
+            run .font .size =Pt (config.report_settings.font_size )
+    for report_table in doc .tables :
+        for report_row in report_table .rows :
+            for report_cell in report_row .cells :
+                for paragraph in report_cell .paragraphs :
+                    for run in paragraph .runs :
+                        run .font .name =config.report_settings.font_name 
+                        run .font .size =Pt (config.report_settings.font_size )
+    doc .save (output_file )
+    print (f"{output_file } generated")
+    write_log (logger ,"Done")

@@ -1,0 +1,47 @@
+{
+  "data_sources": {
+    "url": "https://ecms.atlassian.net/rest/api/3/search/jql",
+    "jql": "project = UGCS AND labels = production-support ORDER BY summary ASC, Rank ASC",
+    "max_results": 100,
+    "data_fields": "summary,status,description,attachment,customfield_10785,customfield_10360,customfield_10402",
+    "mapping_file": "Status mapping.xlsx"
+  },
+  "report_settings": {
+    "report_title": "UGCS APWMS Production Issue Log",
+    "font_name": "Calibri",
+    "font_size": 11,
+    "title_font_size": 11,
+    "page_orientation": "landscape",
+    "page_unit": "inch",
+    "page_margins": {
+      "top": 0.32,
+      "bottom": 0.32,
+      "left": 0.39,
+      "right": 0.39
+    },
+    "gutter": 0.0,
+    "gutter_position": "left",
+    "table_headers": [
+      "No.",
+      "Report Date",
+      "Reporter",
+      "Status",
+      "Reported Issue and Comment",
+      "ASL Reply"
+    ],
+    "table_column_widths": [
+      0.52,
+      0.62,
+      0.76,
+      1.0,
+      3.79,
+      3.79
+    ],
+    "image_cell_padding": 0.16
+  },
+  "dev_tools": {
+    "debug": false,
+    "image_folder": "images",
+    "settings_file": "settings.json"
+  }
+}
