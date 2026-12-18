@@ -268,6 +268,6 @@ Check:
 
 # road map 
 Clear:
-build - build folder , dist folder , .spec
-gen datas - image folder,log .docx
+buildClear.bat - folder(build,dist),  .spec
+GenDatasClear.bat - folder(image) , .docx
 
