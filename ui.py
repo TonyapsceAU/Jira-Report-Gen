@@ -1,74 +1,192 @@
+import copy
 import json
+import math
 import os
+import shutil
 import tkinter as tk
-from tkinter import ttk
-from tkinter import messagebox
-from report_generator import generate_report
-from config import SETTINGS_FILE
+from tkinter import ttk, messagebox
+from pathlib import Path
+from report_generator import generate_report, CONFIG_DIR, CONFIG_PATH
 
-def log(text_widget,message):
-    text_widget.insert(tk.END,message + "\n")
-    text_widget.see(tk.END)
-    text_widget.update()
+DEFAULTS_PATH = CONFIG_DIR / 'config_defaults.json'
 
-def load_settings():
-    if not os.path.exists(SETTINGS_FILE):
-        return {}
-    with open(SETTINGS_FILE,"r",encoding="utf-8") as f:
+def read(path, default=None):
+    if not path.exists() and default is not None:
+        return default
+    with path.open(encoding='utf-8') as f:
         return json.load(f)
 
-
-def save_settings(email,token):
-    with open(SETTINGS_FILE,"w",encoding="utf-8") as f:
-        json.dump({"email": email,"token": token},f,indent=2)
-
-
-def on_generate(email_entry,token_entry,output_entry,log_text):
-    email = email_entry.get().strip()
-    token = token_entry.get().strip()
-    output_file = output_entry.get().strip()
-    if not email:
-        messagebox.showerror("Error","Email required")
-        return
-    if not token:
-        messagebox.showerror("Error","API Token required")
-        return
-    if not output_file:
-        messagebox.showerror("Error","Output file required")
-        return
-    save_settings(email,token)
+def save(path, data):
+    temp = path.with_suffix(path.suffix + '.tmp')
     try:
-        log_text.delete("1.0",tk.END)
-        log(log_text,"Starting report generation...")
-        generate_report(email,token,output_file,logger=lambda msg:log(log_text,msg))
-        messagebox.showinfo("Success",f"Report generated:\n\n{output_file}")
-    except Exception as ex:
-        messagebox.showerror("Error",str(ex))
+        temp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+        os.replace(temp, path)
+    finally:
+        if temp.exists(): temp.unlink()
+
+def validate(d):
+    s,r,v = d['data_sources'],d['report_settings'],d['dev_tools']
+    for key in ('url','jql','data_fields','mapping_file'):
+        if not s[key].strip(): raise ValueError('Data Sources: ' + key + ' is required')
+    if not 1 <= s['max_results'] <= 10000: raise ValueError('Max Results must be 1-10000')
+    for key in ('font_size','title_font_size'):
+        if not 1 <= r[key] <= 200: raise ValueError(key + ' must be 1-200')
+    if not r['font_name'].strip() or not r['report_title'].strip(): raise ValueError('Font and title are required')
+    if r['page_orientation'] not in ('landscape','portrait'): raise ValueError('Invalid orientation')
+    if r['page_unit'] not in ('inch','cm','mm'): raise ValueError('Invalid unit')
+    if r['gutter_position'] not in ('left','top'): raise ValueError('Invalid gutter position')
+    widths=r['table_column_widths']
+    if len(widths)!=6 or any(not math.isfinite(x) or x<=0 for x in widths): raise ValueError('Six positive column widths required')
+    numbers=list(r['page_margins'].values())+[r['gutter'],r['image_cell_padding']]
+    if any(not math.isfinite(x) or x<0 for x in numbers): raise ValueError('Margins, gutter and padding cannot be negative')
+    if r['image_cell_padding']>=min(widths[4:]): raise ValueError('Image padding exceeds content width')
+    if len(r['table_headers'])!=6 or any(not x.strip() for x in r['table_headers']): raise ValueError('Six headers required')
+    if not v['image_folder'].strip() or not v['settings_file'].strip(): raise ValueError('Dev paths required')
+
+class Editor:
+    def __init__(self, host):
+        self.saved=read(CONFIG_PATH)
+        self.fields={}; self.locked=[]
+        self.tabs=ttk.Notebook(host); self.tabs.pack(fill='both',expand=True)
+        self.sources=self.tab('Data Sources'); self.report=self.tab('Report Settings'); self.dev=self.tab('Dev Tools')
+        self.unlock=tk.BooleanVar(value=False)
+        ttk.Label(self.sources,text='Advanced: changing Jira sources may break retrieval.',foreground='#996000').pack(anchor='w',pady=5)
+        ttk.Checkbutton(self.sources,text='Unlock Advanced Settings',variable=self.unlock,command=self.lock_sources).pack(anchor='w')
+        for key,label,multi in [('url','Jira API URL',False),('jql','JQL Query',True),('max_results','Max Results',False),('data_fields','Data Fields',True),('mapping_file','Mapping File',False)]:
+            self.field(self.sources,('data_sources',key),label,multi=multi,locked=True)
+        for key,label,options in [('report_title','Report Title',None),('font_name','Font Name',None),('font_size','Font Size (pt)',None),('title_font_size','Title Size (pt)',None),('page_orientation','Orientation',['landscape','portrait']),('page_unit','Margin Unit',['inch','cm','mm']),('gutter','Gutter',None),('gutter_position','Gutter Position',['left','top']),('image_cell_padding','Image Padding (inches)',None)]:
+            self.field(self.report,('report_settings',key),label,options=options)
+        ttk.Label(self.report,text='Margins (selected unit)').pack(anchor='w',pady=8)
+        for side in ('top','bottom','left','right'):
+            self.field(self.report,('report_settings','page_margins',side),side.title()+' Margin')
+        headers=['No.','Report Date','Reporter','Status','Reported Issue and Comment','ASL Reply']
+        ttk.Label(self.report,text='Column widths (inches)').pack(anchor='w',pady=8)
+        for i,name in enumerate(headers): self.field(self.report,('report_settings','table_column_widths',i),name)
+        ttk.Label(self.report,text='Table headers').pack(anchor='w',pady=8)
+        for i,name in enumerate(headers): self.field(self.report,('report_settings','table_headers',i),'Header '+str(i+1))
+        self.field(self.dev,('dev_tools','debug'),'Debug Mode',boolean=True)
+        self.field(self.dev,('dev_tools','image_folder'),'Image Folder')
+        self.field(self.dev,('dev_tools','settings_file'),'Credential Settings File')
+        ttk.Label(self.dev,text='Cleanup actions permanently delete files.').pack(anchor='w',pady=12)
+        ttk.Button(self.dev,text='Clear Build Files',command=self.clear_build).pack(anchor='w',pady=4)
+        ttk.Button(self.dev,text='Clear Generated Data',command=self.clear_data).pack(anchor='w',pady=4)
+        bar=ttk.Frame(host,padding=8);bar.pack(fill='x')
+        for title,fn in [('Save Settings',self.save),('Reset Changes',self.reset),('Restore Defaults',self.restore)]:
+            ttk.Button(bar,text=title,command=fn).pack(side='left',padx=4)
+        self.populate(self.saved)
+
+    def tab(self,title):
+        frame=ttk.Frame(self.tabs);self.tabs.add(frame,text=title)
+        canvas=tk.Canvas(frame,highlightthickness=0)
+        scroll=ttk.Scrollbar(frame,orient='vertical',command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y');canvas.pack(side='left',fill='both',expand=True)
+        body=ttk.Frame(canvas,padding=12);wid=canvas.create_window((0,0),window=body,anchor='nw')
+        body.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(wid,width=e.width))
+        return body
+
+    def field(self,parent,path,label,multi=False,options=None,boolean=False,locked=False):
+        row=ttk.Frame(parent);row.pack(fill='x',pady=3)
+        ttk.Label(row,text=label,width=29).pack(side='left')
+        var=tk.BooleanVar() if boolean else tk.StringVar()
+        if boolean: w=ttk.Checkbutton(row,variable=var)
+        elif multi: w=tk.Text(row,height=3,width=45,wrap='word')
+        elif options: w=ttk.Combobox(row,textvariable=var,values=options,state='readonly')
+        else: w=ttk.Entry(row,textvariable=var)
+        w.pack(side='left',fill='x',expand=True)
+        self.fields[path]=(w,var,multi)
+        if locked:self.locked.append((w,multi))
+
+    def lock_sources(self):
+        for w,multi in self.locked:w.configure(state='normal' if self.unlock.get() else 'disabled')
+
+    def populate(self,data):
+        for w,_ in self.locked:w.configure(state='normal')
+        for path,(w,var,multi) in self.fields.items():
+            value=data
+            for key in path:value=value[key]
+            if multi:
+                w.delete('1.0','end');w.insert('1.0',str(value))
+            else:var.set(value)
+        self.lock_sources()
+
+    def collect(self):
+        data=copy.deepcopy(self.saved)
+        for path,(w,var,multi) in self.fields.items():
+            original=data
+            for key in path:original=original[key]
+            raw=w.get('1.0','end-1c').strip() if multi else var.get()
+            if isinstance(original,bool):value=bool(raw)
+            elif isinstance(original,int):value=int(raw)
+            elif isinstance(original,float):value=float(raw)
+            else:value=str(raw).strip()
+            target=data
+            for key in path[:-1]:target=target[key]
+            target[path[-1]]=value
+        validate(data)
+        return data
+
+    def save(self):
+        try:
+            data=self.collect();save(CONFIG_PATH,data);self.saved=copy.deepcopy(data)
+            messagebox.showinfo('Saved','config.json saved. Changes apply on next generation.')
+        except (ValueError,KeyError,TypeError,OSError) as e:messagebox.showerror('Invalid Settings',str(e))
+
+    def reset(self):self.populate(self.saved)
+
+    def restore(self):
+        if not messagebox.askyesno('Restore Defaults','Load original defaults? Click Save to apply.'):return
+        try:
+            data=read(DEFAULTS_PATH);validate(data);self.populate(data)
+        except (OSError,ValueError,KeyError) as e:messagebox.showerror('Restore Defaults',str(e))
+
+    def clear_build(self):
+        if not messagebox.askyesno('Confirm','Permanently delete build/, dist/ and root *.spec files?'):return
+        try:
+            for name in ('build','dist'):
+                p=CONFIG_DIR/name
+                if p.is_dir():shutil.rmtree(p)
+            for p in CONFIG_DIR.glob('*.spec'):p.unlink()
+            messagebox.showinfo('Cleanup','Build files removed.')
+        except OSError as e:messagebox.showerror('Cleanup Error',str(e))
+
+    def clear_data(self):
+        if not messagebox.askyesno('Confirm','Permanently delete images/ and root *.docx files?'):return
+        try:
+            p=CONFIG_DIR/'images'
+            if p.is_dir():shutil.rmtree(p)
+            for p in CONFIG_DIR.glob('*.docx'):p.unlink()
+            messagebox.showinfo('Cleanup','Generated files removed.')
+        except OSError as e:messagebox.showerror('Cleanup Error',str(e))
+
+def credentials_file():
+    return CONFIG_DIR/read(CONFIG_PATH)['dev_tools'].get('settings_file','settings.json')
 
 def launch_ui():
-    settings = load_settings()
-    root = tk.Tk()
-    root.title("Jira Report Generator")
-    root.geometry("700x450")
-    frame = ttk.Frame(root,padding=15)
-    frame.pack(fill="both",expand=True)
-    ttk.Label(frame,text="Jira Email").grid(row=0,column=0,sticky="w")
-    email_entry = ttk.Entry(frame,width=60)
-    email_entry.grid(row=0,column=1,pady=5)
-    email_entry.insert(0,settings.get("email",""))
-    ttk.Label(frame,text="Jira API Token").grid(row=1,column=0,sticky="w")
-    token_entry = ttk.Entry(frame,width=60,show="*")
-    token_entry.grid(row=1,column=1,pady=5)
-    token_entry.insert(0,settings.get("token",""))
-    ttk.Label(frame,text="Output File").grid(row=2,column=0,sticky="w")
-    output_entry = ttk.Entry(frame,width=60)
-    output_entry.grid(row=2,column=1,pady=5)
-    output_entry.insert(0,"Production_Issue_Log.docx")
-    log_text = tk.Text(frame,height=10,width=70)
-    log_text.grid(row=4,column=0,columnspan=2,pady=10,sticky="nsew")
-    ttk.Button(
-        frame,
-        text="Generate Report",
-        command=lambda: on_generate(email_entry,token_entry,output_entry,log_text)
-    ).grid(row=3,column=1,sticky="e",pady=20)
+    root=tk.Tk();root.title('Jira Report Generator');root.geometry('850x660')
+    tabs=ttk.Notebook(root);tabs.pack(fill='both',expand=True)
+    home=ttk.Frame(tabs,padding=15);settings=ttk.Frame(tabs)
+    tabs.add(home,text='Generate Report');tabs.add(settings,text='Configuration')
+    creds=read(credentials_file(),{})
+    entries=[]
+    for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',creds.get('token',''),True),('Output File','Production_Issue_Log.docx',False)]):
+        ttk.Label(home,text=label).grid(row=row,column=0,sticky='w',pady=5)
+        entry=ttk.Entry(home,width=65,show='*' if secret else '')
+        entry.grid(row=row,column=1,sticky='ew',pady=5);entry.insert(0,value);entries.append(entry)
+    log=tk.Text(home,height=15,width=75);log.grid(row=4,column=0,columnspan=2,sticky='nsew',pady=10)
+    home.columnconfigure(1,weight=1);home.rowconfigure(4,weight=1)
+    def generate():
+        email,token,output=[x.get().strip() for x in entries]
+        if not all((email,token,output)):
+            messagebox.showerror('Error','Email, API Token and Output File are required.');return
+        try:
+            save(credentials_file(),{'email':email,'token':token})
+            log.delete('1.0','end')
+            def write(message):log.insert('end',message+'\n');log.see('end');log.update_idletasks()
+            generate_report(email,token,output,logger=write)
+            messagebox.showinfo('Success','Report generated: '+output)
+        except Exception as e:messagebox.showerror('Error',str(e))
+    ttk.Button(home,text='Generate Report',command=generate).grid(row=3,column=1,sticky='e',pady=12)
+    Editor(settings)
     root.mainloop()

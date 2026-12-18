@@ -23,6 +23,57 @@ The tool:
 
 ---
 
+# Configuration Editor (Phase 2)
+
+The desktop application has two main tabs: **Generate Report** and **Configuration**. Generate Report retains the Jira Email, API Token, output filename, and progress log. Configuration has three tabs:
+
+## Data Sources
+
+Jira API URL, JQL query, maximum results, requested fields, and Status Mapping filename. These settings are **read-only by default**. Select **Unlock Advanced Settings** to edit them. Incorrect values may prevent Jira retrieval.
+
+## Report Settings
+
+Edit report title, font name, font sizes, page orientation, measurement unit, margins, gutter, gutter position, six column widths, table headers, and image padding.
+
+- Margins and gutter use the selected page unit (`inch`, `cm`, or `mm`).
+- Column widths and image padding are always measured in **inches**.
+- Switching the page unit does **not** automatically convert existing margin values.
+- Images automatically shrink to fit the available width in their table cell while preserving aspect ratio.
+
+## Dev Tools
+
+- **Debug Mode:** Enable or disable debug output.
+- **Image Folder:** Set the attachment image directory.
+- **Credential Settings File:** Set the filename used for locally saved Jira credentials.
+- **Clear Build Files:** Delete `build/`, `dist/`, and root-level `*.spec` files.
+- **Clear Generated Data:** Delete `images/` and root-level `*.docx` files.
+
+Cleanup actions request confirmation and permanently delete matching files. Back up important files first.
+
+## Save, Reset, Restore Defaults
+
+1. Open **Configuration** and select the relevant tab.
+2. Edit the desired values.
+3. Click **Save Settings** to validate and write `config.json`.
+4. The saved settings take effect when the next report is generated.
+
+- **Reset Changes:** Discard unsaved edits and return to the last saved settings in the current UI session.
+- **Restore Defaults:** Load `config_defaults.json` into the form; review the values and click **Save Settings** to apply them.
+- Invalid values such as negative margins and nonpositive column widths are rejected.
+
+## Configuration Files
+
+| File | Purpose |
+|---|---|
+| `config.json` | Editable data sources, report settings, and developer tools. |
+| `config_defaults.json` | Original values used by Restore Defaults. |
+| `settings.json` | Jira email and API token saved locally. Do not share. |
+| `Status mapping.xlsx` | Jira status mapping, display values, and highlight colours. |
+
+The updated report generator and Phase 2 UI no longer require `config.py`. Keep a backup until the migration is verified. For the Phase 2 release, rename `ui_phase2.py` to `ui.py` before running or building.
+
+---
+
 # Development Setup
 
 ## Install Required Libraries
@@ -66,6 +117,8 @@ Output:
 dist/
 └── Jira Report Generator.exe
 ```
+
+**EXE deployment:** Place `config.json`, `config_defaults.json`, and `Status mapping.xlsx` beside `Jira Report Generator.exe`. These JSON files remain editable without rebuilding the EXE. Rebuild the EXE when Python code changes.
 
 ## Cleanup
 
@@ -182,6 +235,10 @@ Production_Issue_Log.docx
 The email and token are saved locally and only need to be entered once.
 
 ---
+
+## Edit Configuration
+
+Open the **Configuration** tab, choose **Data Sources**, **Report Settings**, or **Dev Tools**, then click **Save Settings**. See the Configuration Editor section above.
 
 ## Generate Report
 
