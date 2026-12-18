@@ -358,3 +358,4 @@ Check:
 
 # road map 
 
+另外加入了重要提醒： 修改 Page Unit 不會自動轉換 Margin 數值，而 Column Widths 及 Image Padding 固定使用 inches。
