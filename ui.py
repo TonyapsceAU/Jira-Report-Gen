@@ -248,6 +248,28 @@ class Editor:
 def credentials_file():
     return CONFIG_DIR/read(CONFIG_PATH)['dev_tools'].get('settings_file','settings.json')
 
+def cleanup_attachment_folder():
+    """Delete only a safe, project-local configured attachment folder."""
+    name = read(CONFIG_PATH)['dev_tools']['folder']
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError('Attachment folder is not configured.')
+    relative = Path(name)
+    if (relative.is_absolute() or any(part in ('..', '.') for part in relative.parts)
+            or ':' in name or '\\' in name):
+        raise ValueError('Attachment folder must be a safe relative path.')
+    target = (CONFIG_DIR / relative).resolve()
+    root = CONFIG_DIR.resolve()
+    if target == root or root not in target.parents:
+        raise ValueError('Refusing to delete a folder outside the project.')
+    if target.is_symlink():
+        raise ValueError('Refusing to delete a symbolic link.')
+    if target.exists():
+        if not target.is_dir():
+            raise ValueError('Configured attachment path is not a directory.')
+        shutil.rmtree(target)
+    return target
+
+
 def launch_ui():
     root=tk.Tk();root.title('Jira Report Generator');root.geometry('850x660')
     tabs=ttk.Notebook(root);tabs.pack(fill='both',expand=True)
@@ -261,6 +283,7 @@ def launch_ui():
         entry.grid(row=row,column=1,sticky='ew',pady=5);entry.insert(0,value);entries.append(entry)
     log=tk.Text(home,height=15,width=75);log.grid(row=4,column=0,columnspan=2,sticky='nsew',pady=10)
     home.columnconfigure(1,weight=1);home.rowconfigure(4,weight=1)
+    delete_attachments = tk.BooleanVar(value=False)
     def generate():
         email,token,output=[x.get().strip() for x in entries]
         if not all((email,token,output)):
@@ -281,8 +304,21 @@ def launch_ui():
             elapsed = perf_counter() - start_time
             timing = f'{elapsed:.2f} seconds ({elapsed / 60:.2f} minutes)'
             write(f'Total report generation time: {timing}')
-            messagebox.showinfo('Success', f'Report generated: {output}\nTotal time: {timing}')
+            cleanup_note = ''
+            if delete_attachments.get():
+                try:
+                    deleted_folder = cleanup_attachment_folder()
+                    cleanup_note = f'\nAttachment folder cleared: {deleted_folder.name}'
+                    write(f'Attachment cleanup completed: {deleted_folder}')
+                except (OSError, ValueError, KeyError) as cleanup_error:
+                    cleanup_note = '\nWARNING: Attachment cleanup failed. See log.'
+                    write(f'WARNING: Attachment cleanup failed: {cleanup_error}')
+            messagebox.showinfo('Success', f'Report generated: {output}\nTotal time: {timing}{cleanup_note}')
         except Exception as e:messagebox.showerror('Error',str(e))
-    ttk.Button(home,text='Generate Report',command=generate).grid(row=3,column=1,sticky='e',pady=12)
+    action_row = ttk.Frame(home)
+    action_row.grid(row=3, column=1, sticky='e', pady=12)
+    ttk.Checkbutton(action_row, text='Delete attachments after generation',
+                    variable=delete_attachments).pack(side='left', padx=(0, 12))
+    ttk.Button(action_row, text='Generate Report', command=generate).pack(side='left')
     Editor(settings)
     root.mainloop()

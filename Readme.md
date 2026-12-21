@@ -357,7 +357,6 @@ Check:
 
 
 # road map 
-- report goes to reports
-- delete after generation(user can toggle to keep)
+- add hint to toggle explain functionality
 - should we allow user to set the IMAGE_DOWNLOAD_WORKERS value?
 - status without mapping : Fixing, READY TO SIT, READY TO UGCS
