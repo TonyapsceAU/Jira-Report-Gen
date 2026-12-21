@@ -83,6 +83,7 @@ class Editor:
         self.saved['dev_tools'].setdefault('image_download_workers', 4)
         self.fields={}; self.locked=[]
         self.tabs=ttk.Notebook(host); self.tabs.pack(fill='both',expand=True)
+        self._switching = False
         self.sources=self.tab('Data Sources'); self.report=self.tab('Report Settings'); self.dev=self.tab('Dev Tools')
         self.unlock=tk.BooleanVar(value=False)
         ttk.Label(self.sources,text='Advanced: changing Jira sources may break retrieval.',foreground='#996000').pack(anchor='w',pady=5)
@@ -180,6 +181,41 @@ class Editor:
             else:
                 var.set(value)
         self.lock_sources()
+        self._saved_snapshot = getattr(self, '_saved_snapshot', None)
+
+    def field_snapshot(self):
+        return {path: (w.get('1.0', 'end-1c') if multi else var.get())
+                for path, (w, var, multi) in self.fields.items()}
+
+    def has_unsaved_changes(self):
+        return self.field_snapshot() != self._saved_snapshot
+
+    def confirm_navigation(self):
+        if not self.has_unsaved_changes():
+            return True
+        choice = messagebox.askyesnocancel(
+            'Unsaved Configuration Changes',
+            'You have unsaved configuration changes.\n\n'
+            'Yes: Save changes\nNo: Discard changes\nCancel: Stay here')
+        if choice is None:
+            return False
+        if choice:
+            return self.save(show_message=False)
+        self.reset()
+        return True
+
+    def on_inner_tab_changed(self, event=None):
+        if self._switching:
+            return
+        new_tab = self.tabs.select()
+        if new_tab == self._active_tab:
+            return
+        if self.confirm_navigation():
+            self._active_tab = new_tab
+        else:
+            self._switching = True
+            self.tabs.select(self._active_tab)
+            self._switching = False
 
     def collect(self):
         data=copy.deepcopy(self.saved)
@@ -198,13 +234,22 @@ class Editor:
         validate(data)
         return data
 
-    def save(self):
+    def save(self, show_message=True):
         try:
-            data=self.collect();save(CONFIG_PATH,data);self.saved=copy.deepcopy(data)
-            messagebox.showinfo('Saved','config.json saved. Changes apply on next generation.')
-        except (ValueError,KeyError,TypeError,OSError) as e:messagebox.showerror('Invalid Settings',str(e))
+            data = self.collect()
+            save(CONFIG_PATH, data)
+            self.saved = copy.deepcopy(data)
+            self._saved_snapshot = self.field_snapshot()
+            if show_message:
+                messagebox.showinfo('Saved', 'config.json saved. Changes apply on next generation.')
+            return True
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            messagebox.showerror('Invalid Settings', str(error))
+            return False
 
-    def reset(self):self.populate(self.saved)
+    def reset(self):
+        self.populate(self.saved)
+        self._saved_snapshot = self.field_snapshot()
 
     def restore(self):
         if not messagebox.askyesno('Restore Defaults','Load original defaults? Click Save to apply.'):return
@@ -362,5 +407,28 @@ def launch_ui():
     attach_tooltip(cleanup_checkbox,
                    'Frees storage space; attachments must be downloaded again next time.')
     ttk.Button(action_row, text='Generate Report', command=generate).pack(side='left')
-    Editor(settings)
+    editor = Editor(settings)
+    active_main_tab = [tabs.select()]
+    switching_main_tab = [False]
+
+    def on_main_tab_changed(event=None):
+        if switching_main_tab[0]:
+            return
+        target = tabs.select()
+        if target == active_main_tab[0]:
+            return
+        if editor.confirm_navigation():
+            active_main_tab[0] = target
+        else:
+            switching_main_tab[0] = True
+            tabs.select(active_main_tab[0])
+            switching_main_tab[0] = False
+
+    tabs.bind('<<NotebookTabChanged>>', on_main_tab_changed, add='+')
+
+    def on_close():
+        if editor.confirm_navigation():
+            root.destroy()
+
+    root.protocol('WM_DELETE_WINDOW', on_close)
     root.mainloop()

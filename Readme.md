@@ -358,4 +358,3 @@ Check:
 
 # road map 
 - status without mapping : Fixing, READY TO SIT, READY TO UGCS
-- remind unsave changes when leav tab or app
