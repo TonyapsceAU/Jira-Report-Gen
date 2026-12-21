@@ -10,7 +10,6 @@ echo This will permanently delete:
 echo   - images\ folder and its contents
  echo   - All .docx files in this folder
  echo.
-choice /c YN /m "Continue"
 if errorlevel 2 goto cancelled
 
 if exist "images\" (

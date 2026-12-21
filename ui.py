@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+from time import perf_counter
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
@@ -268,8 +269,19 @@ def launch_ui():
             save(credentials_file(),{'email':email,'token':token})
             log.delete('1.0','end')
             def write(message):log.insert('end',message+'\n');log.see('end');log.update_idletasks()
-            generate_report(email,token,output,logger=write)
-            messagebox.showinfo('Success','Report generated: '+output)
+            start_time = perf_counter()
+            write('Timer started: generating report...')
+            try:
+                generate_report(email,token,output,logger=write)
+            except Exception as e:
+                elapsed = perf_counter() - start_time
+                write(f'Report failed after {elapsed:.2f} seconds ({elapsed / 60:.2f} minutes)')
+                messagebox.showerror('Error', str(e))
+                return
+            elapsed = perf_counter() - start_time
+            timing = f'{elapsed:.2f} seconds ({elapsed / 60:.2f} minutes)'
+            write(f'Total report generation time: {timing}')
+            messagebox.showinfo('Success', f'Report generated: {output}\nTotal time: {timing}')
         except Exception as e:messagebox.showerror('Error',str(e))
     ttk.Button(home,text='Generate Report',command=generate).grid(row=3,column=1,sticky='e',pady=12)
     Editor(settings)
