@@ -270,6 +270,33 @@ def cleanup_attachment_folder():
     return target
 
 
+def attach_tooltip(widget, text):
+    """Show a small hint only while the pointer is over a widget."""
+    state = {"popup": None, "timer": None}
+
+    def hide(event=None):
+        if state["timer"] is not None:
+            widget.after_cancel(state["timer"])
+            state["timer"] = None
+        if state["popup"] is not None:
+            state["popup"].destroy()
+            state["popup"] = None
+
+    def show():
+        state["timer"] = None
+        if state["popup"] is not None or not widget.winfo_exists():
+            return
+        popup = tk.Toplevel(widget)
+        popup.wm_overrideredirect(True)
+        popup.wm_geometry(f"+{widget.winfo_rootx() + 18}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
+        ttk.Label(popup, text=text, padding=7, relief="solid", wraplength=330).pack()
+        state["popup"] = popup
+
+    widget.bind("<Enter>", lambda event: state.update(timer=widget.after(450, show)), add="+")
+    widget.bind("<Leave>", hide, add="+")
+    widget.bind("<ButtonPress>", hide, add="+")
+
+
 def launch_ui():
     root=tk.Tk();root.title('Jira Report Generator');root.geometry('850x660')
     tabs=ttk.Notebook(root);tabs.pack(fill='both',expand=True)
@@ -319,11 +346,11 @@ def launch_ui():
     action_row.grid(row=3, column=1, sticky='e', pady=(12, 4))
     toggle_area = ttk.Frame(action_row)
     toggle_area.pack(side='left', padx=(0, 12))
-    ttk.Checkbutton(toggle_area, text='Delete attachments after generation',
-                    variable=delete_attachments).pack(anchor='w')
-    ttk.Label(toggle_area,
-              text='Frees storage space; attachments must be downloaded again next time.',
-              foreground='#666666', wraplength=420).pack(anchor='w', padx=(22, 0))
+    cleanup_checkbox = ttk.Checkbutton(toggle_area, text='Delete attachments after generation',
+                                       variable=delete_attachments)
+    cleanup_checkbox.pack(anchor='w')
+    attach_tooltip(cleanup_checkbox,
+                   'Frees storage space; attachments must be downloaded again next time.')
     ttk.Button(action_row, text='Generate Report', command=generate).pack(side='left')
     Editor(settings)
     root.mainloop()
