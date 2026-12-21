@@ -316,9 +316,14 @@ def launch_ui():
             messagebox.showinfo('Success', f'Report generated: {output}\nTotal time: {timing}{cleanup_note}')
         except Exception as e:messagebox.showerror('Error',str(e))
     action_row = ttk.Frame(home)
-    action_row.grid(row=3, column=1, sticky='e', pady=12)
-    ttk.Checkbutton(action_row, text='Delete attachments after generation',
-                    variable=delete_attachments).pack(side='left', padx=(0, 12))
+    action_row.grid(row=3, column=1, sticky='e', pady=(12, 4))
+    toggle_area = ttk.Frame(action_row)
+    toggle_area.pack(side='left', padx=(0, 12))
+    ttk.Checkbutton(toggle_area, text='Delete attachments after generation',
+                    variable=delete_attachments).pack(anchor='w')
+    ttk.Label(toggle_area,
+              text='Frees storage space; attachments must be downloaded again next time.',
+              foreground='#666666', wraplength=420).pack(anchor='w', padx=(22, 0))
     ttk.Button(action_row, text='Generate Report', command=generate).pack(side='left')
     Editor(settings)
     root.mainloop()
