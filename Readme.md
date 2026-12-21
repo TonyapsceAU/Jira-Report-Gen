@@ -43,7 +43,7 @@ Edit report title, font name, font sizes, page orientation, measurement unit, ma
 ## Dev Tools
 
 - **Debug Mode:** Enable or disable debug output.
-- **Image Folder:** Set the attachment image directory.
+- **Folder:** Set the attachment image directory.
 - **Credential Settings File:** Set the filename used for locally saved Jira credentials.
 - **Clear Build Files:** Delete `build/`, `dist/`, and root-level `*.spec` files.
 - **Clear Generated Data:** Delete `images/` and root-level `*.docx` files.
@@ -357,8 +357,7 @@ Check:
 
 
 # road map 
-- Add Performance Monitoring
-- rename image to support files/downloads?
+- report goes to reports
 - delete after generation(user can toggle to keep)
 - should we allow user to set the IMAGE_DOWNLOAD_WORKERS value?
 - status without mapping : Fixing, READY TO SIT, READY TO UGCS

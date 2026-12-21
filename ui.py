@@ -71,7 +71,7 @@ def validate(d):
         raise ValueError('Image padding exceeds content width')
     if len(r['table_headers'])!=6 or any(not x.strip() for x in r['table_headers']): 
         raise ValueError('Six headers required')
-    if not v['image_folder'].strip() or not v['settings_file'].strip(): 
+    if not v['folder'].strip() or not v['settings_file'].strip(): 
         raise ValueError('Dev paths required')
 
 class Editor:
@@ -96,7 +96,7 @@ class Editor:
         ttk.Label(self.report,text='Table headers').pack(anchor='w',pady=8)
         for i,name in enumerate(headers): self.field(self.report,('report_settings','table_headers',i),'Header '+str(i+1))
         self.field(self.dev,('dev_tools','debug'),'Debug Mode',boolean=True)
-        self.field(self.dev,('dev_tools','image_folder'),'Image Folder')
+        self.field(self.dev,('dev_tools','folder'),'Folder')
         self.field(self.dev,('dev_tools','settings_file'),'Credential Settings File')
         ttk.Label(self.dev,text='Cleanup actions permanently delete files.').pack(anchor='w',pady=12)
         ttk.Button(self.dev,text='Build EXE',command=self.build_exe).pack(anchor='w',pady=4)

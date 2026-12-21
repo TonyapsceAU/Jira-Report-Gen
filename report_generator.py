@@ -200,7 +200,7 @@ def _download_one_image(email, token, attachment, folder):
 
 
 def download_images_parallel(email, token, reports, logger):
-    folder = Path(config.dev_tools.image_folder)
+    folder = Path(config.dev_tools.folder)
     folder.mkdir(parents=True, exist_ok=True)
     manifest_path = folder / ".jira_image_cache.json"
     try:
@@ -323,7 +323,7 @@ def render_blocks (cell ,blocks ,reuse_first_paragraph =False ):
         if first and (kind =="blank"or (kind =="paragraph"and not block .get ("text","").strip ())):
             continue 
         if kind =="image":
-            filepath =os .path .join (config.dev_tools.image_folder ,str (block .get ("filename")or ""))
+            filepath =os .path .join (config.dev_tools.folder ,str (block .get ("filename")or ""))
             if not os .path .isfile (filepath ):
                 continue 
         paragraph =cell .paragraphs [0 ]if first else cell .add_paragraph ()

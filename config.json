@@ -41,7 +41,7 @@
   },
   "dev_tools": {
     "debug": false,
-    "image_folder": "images",
+    "folder": "attachments",
     "settings_file": "settings.json"
   }
 }
