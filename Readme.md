@@ -358,3 +358,4 @@ Check:
 
 # road map 
 - status without mapping : Fixing, READY TO SIT, READY TO UGCS
+- 40.22

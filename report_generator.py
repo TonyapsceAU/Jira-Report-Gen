@@ -1,4 +1,5 @@
 import requests 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json 
 import re 
 from docx import Document 
@@ -139,18 +140,57 @@ def adf_to_blocks (node ):
 
     return blocks 
 
-def download_images (email ,token ,report ,logger ):
-    os .makedirs ("images",exist_ok =True )
-    for attachment in report ["attachments"]:
-        filename =attachment ["filename"]
-        filepath =f"{config.dev_tools.image_folder }/{filename }"
-        write_log (logger ,f"Downloading {filename }")
-        if os .path .exists (filepath ):
-            continue 
-        r =requests .get (attachment ["content"],auth =(email ,token ))
-        with open (filepath ,"wb")as f :f .write (r .content )
-        print (f"Downloaded {filename }")
-        write_log (logger ,f"Downloaded {filename }")
+IMAGE_DOWNLOAD_WORKERS = 4
+
+
+def _download_one_image(email, token, attachment, folder):
+    filename = attachment["filename"]
+    destination = folder / filename
+    if destination.is_file() and destination.stat().st_size > 0:
+        return filename, "cached"
+    # Download to a temporary file, then atomically publish it only on success.
+    temporary = destination.with_name(destination.name + ".part")
+    try:
+        with requests.get(attachment["content"], auth=(email, token),
+                          timeout=(10, 60), stream=True) as response:
+            response.raise_for_status()
+            with temporary.open("wb") as output:
+                for chunk in response.iter_content(chunk_size=65536):
+                    if chunk:
+                        output.write(chunk)
+        if temporary.stat().st_size == 0:
+            raise ValueError(f"Empty image download: {filename}")
+        os.replace(temporary, destination)
+        return filename, "downloaded"
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def download_images_parallel(email, token, reports, logger):
+    folder = Path(config.dev_tools.image_folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    attachments = {}
+    for report in reports:
+        for attachment in report["attachments"]:
+            filename = attachment.get("filename")
+            if not filename or not attachment.get("content"):
+                continue
+            if Path(filename).name != filename:
+                raise ValueError(f"Unsafe attachment filename: {filename}")
+            existing = attachments.get(filename)
+            if existing and existing["content"] != attachment["content"]:
+                raise ValueError(f"Different Jira attachments share filename: {filename}")
+            attachments[filename] = attachment
+    if not attachments:
+        return
+    write_log(logger, f"Preparing {len(attachments)} attachments (up to {IMAGE_DOWNLOAD_WORKERS} parallel downloads)...")
+    with ThreadPoolExecutor(max_workers=IMAGE_DOWNLOAD_WORKERS) as executor:
+        futures = {executor.submit(_download_one_image, email, token, attachment, folder): filename
+                   for filename, attachment in attachments.items()}
+        for future in as_completed(futures):
+            filename, state = future.result()  # Propagate HTTP/download failures.
+            write_log(logger, f"{filename}: {state}")
 
 def adf_to_text (node ):
     if not node :
@@ -245,11 +285,10 @@ def generate_report (email ,token ,output_file ,logger =None ):
     search_data =response .json ()
     write_log (logger ,f"Found {len (search_data ['issues'])} issues")
     reports =[]
-    # download images
-    for issue in search_data ["issues"]:
-        report =parse_issue (issue ,status_mapping )
-        download_images (email ,token ,report ,logger )
-        reports .append (report )
+    for issue in search_data["issues"]:
+        reports.append(parse_issue(issue, status_mapping))
+    # Download independently; all workers finish before Word rendering begins.
+    download_images_parallel(email, token, reports, logger)
 
     if (config.dev_tools.debug ):
         with open ("reports.json","w",encoding ="utf-8")as f :
