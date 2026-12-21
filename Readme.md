@@ -357,7 +357,6 @@ Check:
 
 
 # road map 
-- Optimize Word Report Generation
 - Add Performance Monitoring
 - rename image to support files/downloads?
 - delete after generation(user can toggle to keep)

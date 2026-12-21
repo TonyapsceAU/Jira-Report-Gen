@@ -1,5 +1,6 @@
 import threading
 import hashlib
+from time import perf_counter
 
 import requests 
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -345,8 +346,17 @@ def write_log (logger ,msg ):
 
 def generate_report (email ,token ,output_file ,logger =None ):
     global config
+    performance_start = perf_counter()
+    stage_start = performance_start
+    def timing(stage):
+        nonlocal stage_start
+        now = perf_counter()
+        write_log(logger, f"[Performance] {stage}: {now - stage_start:.2f}s")
+        stage_start = now
+
     config = load_config()
     status_mapping =load_status_mapping (logger )
+    timing("Load configuration and status mapping")
     write_log (logger ,"Searching Jira...")
     with requests.Session() as jira_session:
         response =jira_session.get(
@@ -363,12 +373,15 @@ def generate_report (email ,token ,output_file ,logger =None ):
     )
         response.raise_for_status()
         search_data = response.json()
+    timing("Jira API request")
     write_log (logger ,f"Found {len (search_data ['issues'])} issues")
     reports =[]
     for issue in search_data["issues"]:
         reports.append(parse_issue(issue, status_mapping))
+    timing("Parse Jira issues")
     # Download independently; all workers finish before Word rendering begins.
     download_images_parallel(email, token, reports, logger)
+    timing("Image downloads and cache checks")
 
     if (config.dev_tools.debug ):
         with open ("reports.json","w",encoding ="utf-8")as f :
@@ -459,6 +472,9 @@ def generate_report (email ,token ,output_file ,logger =None ):
         render_blocks (row [5 ],report ["replyBlocks"],reuse_first_paragraph =True )
     # Normal and Table Grid styles supply the font to all text runs.
     # Explicit bold, underline, highlight and image formatting remain intact.
+    timing("Build Word document")
     doc .save (output_file )
+    timing("Save DOCX")
+    write_log(logger, f"[Performance] Total generator time: {perf_counter() - performance_start:.2f}s")
     print (f"{output_file } generated")
     write_log (logger ,"Done")
