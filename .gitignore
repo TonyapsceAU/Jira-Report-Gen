@@ -1,5 +1,6 @@
 *.json
 !config.json
+!config_defaults.json
 *.docx
 __pycache__
 emailandtoken.py

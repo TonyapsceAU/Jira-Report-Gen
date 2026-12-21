@@ -24,6 +24,9 @@ if errorlevel 1 goto failed
 copy /y "config.json" "%RELEASE%\"
 if errorlevel 1 goto failed
 
+copy /y "config_defaults.json" "%RELEASE%\"
+if errorlevel 1 goto failed
+
 echo Creating ZIP archive...
 if exist "%ZIPFILE%" del /q "%ZIPFILE%"
 if exist "%ZIPFILE%" goto failed
