@@ -71,12 +71,16 @@ def validate(d):
         raise ValueError('Image padding exceeds content width')
     if len(r['table_headers'])!=6 or any(not x.strip() for x in r['table_headers']): 
         raise ValueError('Six headers required')
+    workers = v.get('image_download_workers', 4)
+    if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= 8:
+        raise ValueError('Image Download Workers must be an integer from 1 to 8')
     if not v['folder'].strip() or not v['settings_file'].strip(): 
         raise ValueError('Dev paths required')
 
 class Editor:
     def __init__(self, host):
         self.saved=read(CONFIG_PATH)
+        self.saved['dev_tools'].setdefault('image_download_workers', 4)
         self.fields={}; self.locked=[]
         self.tabs=ttk.Notebook(host); self.tabs.pack(fill='both',expand=True)
         self.sources=self.tab('Data Sources'); self.report=self.tab('Report Settings'); self.dev=self.tab('Dev Tools')
@@ -98,6 +102,8 @@ class Editor:
         self.field(self.dev,('dev_tools','debug'),'Debug Mode',boolean=True)
         self.field(self.dev,('dev_tools','folder'),'Folder')
         self.field(self.dev,('dev_tools','settings_file'),'Credential Settings File')
+        self.field(self.dev,('dev_tools','image_download_workers'),
+                   'Image Download Workers (1-8)', options=[str(n) for n in range(1, 9)])
         ttk.Label(self.dev,text='Cleanup actions permanently delete files.').pack(anchor='w',pady=12)
         ttk.Button(self.dev,text='Build EXE',command=self.build_exe).pack(anchor='w',pady=4)
         ttk.Button(self.dev,text='Clear Build Files',command=self.clear_build).pack(anchor='w',pady=4)
@@ -203,7 +209,7 @@ class Editor:
     def restore(self):
         if not messagebox.askyesno('Restore Defaults','Load original defaults? Click Save to apply.'):return
         try:
-            data=read(DEFAULTS_PATH);validate(data);self.populate(data)
+            data=read(DEFAULTS_PATH);data['dev_tools'].setdefault('image_download_workers', 4);validate(data);self.populate(data)
         except (OSError,ValueError,KeyError) as e:messagebox.showerror('Restore Defaults',str(e))
 
     def build_exe(self):
@@ -237,13 +243,17 @@ class Editor:
         except OSError as e:messagebox.showerror('Cleanup Error',str(e))
 
     def clear_data(self):
-        if not messagebox.askyesno('Confirm','Permanently delete images/ and root *.docx files?'):return
         try:
-            p=CONFIG_DIR/'images'
-            if p.is_dir():shutil.rmtree(p)
-            for p in CONFIG_DIR.glob('*.docx'):p.unlink()
-            messagebox.showinfo('Cleanup','Generated files removed.')
-        except OSError as e:messagebox.showerror('Cleanup Error',str(e))
+            folder_name = read(CONFIG_PATH)['dev_tools']['folder']
+            if not messagebox.askyesno('Confirm',
+                    f'Permanently delete {folder_name}/ and root *.docx files?'):
+                return
+            cleanup_attachment_folder()
+            for document in CONFIG_DIR.glob('*.docx'):
+                document.unlink()
+            messagebox.showinfo('Cleanup', 'Generated files removed.')
+        except (OSError, ValueError, KeyError) as error:
+            messagebox.showerror('Cleanup Error', str(error))
 
 def credentials_file():
     return CONFIG_DIR/read(CONFIG_PATH)['dev_tools'].get('settings_file','settings.json')

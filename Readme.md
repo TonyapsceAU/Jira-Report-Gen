@@ -357,6 +357,5 @@ Check:
 
 
 # road map 
-- add hint to toggle explain functionality
-- should we allow user to set the IMAGE_DOWNLOAD_WORKERS value?
 - status without mapping : Fixing, READY TO SIT, READY TO UGCS
+- remind unsave changes when leav tab or app

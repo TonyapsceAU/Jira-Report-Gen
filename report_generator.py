@@ -144,7 +144,6 @@ def adf_to_blocks (node ):
 
     return blocks 
 
-IMAGE_DOWNLOAD_WORKERS = 4
 _download_state = threading.local()
 
 
@@ -246,10 +245,14 @@ def download_images_parallel(email, token, reports, logger):
     if not pending:
         return
 
+    workers = config.dev_tools.image_download_workers
+    if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= 8:
+        raise ValueError("image_download_workers must be an integer from 1 to 8")
+    write_log(logger, f"Image download workers: {workers}")
     sessions = []
     lock = threading.Lock()
     try:
-        with ThreadPoolExecutor(max_workers=IMAGE_DOWNLOAD_WORKERS,
+        with ThreadPoolExecutor(max_workers=workers,
                                 initializer=_init_download_worker,
                                 initargs=(sessions, lock)) as executor:
             futures = {executor.submit(_download_one_image, email, token, attachment, folder): filename
