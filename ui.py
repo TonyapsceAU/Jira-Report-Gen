@@ -8,6 +8,22 @@ from tkinter import ttk, messagebox
 from pathlib import Path
 from report_generator import generate_report, CONFIG_DIR, CONFIG_PATH
 
+UNIT_INCHES = {'inch': 1.0, 'cm': 1 / 2.54, 'mm': 1 / 25.4}
+DIMENSION_PATHS = [('report_settings', 'gutter'), ('report_settings', 'image_cell_padding')]
+DIMENSION_PATHS += [('report_settings', 'page_margins', side) for side in ('top', 'bottom', 'left', 'right')]
+DIMENSION_PATHS += [('report_settings', 'table_column_widths', i) for i in range(6)]
+
+def convert_dimensions(data, new_unit):
+    result = copy.deepcopy(data)
+    old_unit = result['report_settings']['page_unit']
+    factor = UNIT_INCHES[old_unit] / UNIT_INCHES[new_unit]
+    for path in DIMENSION_PATHS:
+        target = result
+        for key in path[:-1]: target = target[key]
+        target[path[-1]] = round(float(target[path[-1]]) * factor, 6)
+    result['report_settings']['page_unit'] = new_unit
+    return result
+
 DEFAULTS_PATH = CONFIG_DIR / 'config_defaults.json'
 
 def read(path, default=None):
@@ -27,21 +43,33 @@ def save(path, data):
 def validate(d):
     s,r,v = d['data_sources'],d['report_settings'],d['dev_tools']
     for key in ('url','jql','data_fields','mapping_file'):
-        if not s[key].strip(): raise ValueError('Data Sources: ' + key + ' is required')
-    if not 1 <= s['max_results'] <= 10000: raise ValueError('Max Results must be 1-10000')
+        if not s[key].strip(): 
+            raise ValueError('Data Sources: ' + key + ' is required')
+    if not 1 <= s['max_results'] <= 10000: 
+        raise ValueError('Max Results must be 1-10000')
     for key in ('font_size','title_font_size'):
-        if not 1 <= r[key] <= 200: raise ValueError(key + ' must be 1-200')
-    if not r['font_name'].strip() or not r['report_title'].strip(): raise ValueError('Font and title are required')
-    if r['page_orientation'] not in ('landscape','portrait'): raise ValueError('Invalid orientation')
-    if r['page_unit'] not in ('inch','cm','mm'): raise ValueError('Invalid unit')
-    if r['gutter_position'] not in ('left','top'): raise ValueError('Invalid gutter position')
+        if not 1 <= r[key] <= 200: 
+            raise ValueError(key + ' must be 1-200')
+    if not r['font_name'].strip() or not r['report_title'].strip(): 
+        raise ValueError('Font and title are required')
+    if r['page_orientation'] not in ('landscape','portrait'): 
+        raise ValueError('Invalid orientation')
+    if r['page_unit'] not in ('inch','cm','mm'): 
+        raise ValueError('Invalid unit')
+    if r['gutter_position'] not in ('left','top'): 
+        raise ValueError('Invalid gutter position')
     widths=r['table_column_widths']
-    if len(widths)!=6 or any(not math.isfinite(x) or x<=0 for x in widths): raise ValueError('Six positive column widths required')
+    if len(widths)!=6 or any(not math.isfinite(x) or x<=0 for x in widths): 
+        raise ValueError('Six positive column widths required')
     numbers=list(r['page_margins'].values())+[r['gutter'],r['image_cell_padding']]
-    if any(not math.isfinite(x) or x<0 for x in numbers): raise ValueError('Margins, gutter and padding cannot be negative')
-    if r['image_cell_padding']>=min(widths[4:]): raise ValueError('Image padding exceeds content width')
-    if len(r['table_headers'])!=6 or any(not x.strip() for x in r['table_headers']): raise ValueError('Six headers required')
-    if not v['image_folder'].strip() or not v['settings_file'].strip(): raise ValueError('Dev paths required')
+    if any(not math.isfinite(x) or x<0 for x in numbers): 
+        raise ValueError('Margins, gutter and padding cannot be negative')
+    if r['image_cell_padding']>=min(widths[4:]): 
+        raise ValueError('Image padding exceeds content width')
+    if len(r['table_headers'])!=6 or any(not x.strip() for x in r['table_headers']): 
+        raise ValueError('Six headers required')
+    if not v['image_folder'].strip() or not v['settings_file'].strip(): 
+        raise ValueError('Dev paths required')
 
 class Editor:
     def __init__(self, host):
@@ -74,6 +102,30 @@ class Editor:
         for title,fn in [('Save Settings',self.save),('Reset Changes',self.reset),('Restore Defaults',self.restore)]:
             ttk.Button(bar,text=title,command=fn).pack(side='left',padx=4)
         self.populate(self.saved)
+        self.fields[('report_settings','page_unit')][1].trace_add('write', self.on_unit_change)
+
+    def on_unit_change(self, *_):
+        if getattr(self, '_converting', False): return
+        new_unit = self.fields[('report_settings', 'page_unit')][1].get()
+        old_unit = getattr(self, '_display_unit', new_unit)
+        if new_unit == old_unit or new_unit not in UNIT_INCHES: return
+        try:
+            values = {}
+            for path in DIMENSION_PATHS:
+                widget, var, multi = self.fields[path]
+                value = float(var.get())
+                if not math.isfinite(value): raise ValueError('Enter valid dimensions before changing unit')
+                values[path] = round(value * UNIT_INCHES[old_unit] / UNIT_INCHES[new_unit], 6)
+        except ValueError as error:
+            self._converting = True
+            self.fields[('report_settings', 'page_unit')][1].set(old_unit)
+            self._converting = False
+            messagebox.showerror('Unit Conversion', str(error))
+            return
+        self._converting = True
+        for path, value in values.items(): self.fields[path][1].set(str(value))
+        self._display_unit = new_unit
+        self._converting = False
 
     def tab(self,title):
         frame=ttk.Frame(self.tabs);self.tabs.add(frame,text=title)
@@ -90,32 +142,41 @@ class Editor:
         row=ttk.Frame(parent);row.pack(fill='x',pady=3)
         ttk.Label(row,text=label,width=29).pack(side='left')
         var=tk.BooleanVar() if boolean else tk.StringVar()
-        if boolean: w=ttk.Checkbutton(row,variable=var)
-        elif multi: w=tk.Text(row,height=3,width=45,wrap='word')
-        elif options: w=ttk.Combobox(row,textvariable=var,values=options,state='readonly')
-        else: w=ttk.Entry(row,textvariable=var)
+        if boolean: 
+            w=ttk.Checkbutton(row,variable=var)
+        elif multi: 
+            w=tk.Text(row,height=3,width=45,wrap='word')
+        elif options: 
+            w=ttk.Combobox(row,textvariable=var,values=options,state='readonly')
+        else: 
+            w=ttk.Entry(row,textvariable=var)
         w.pack(side='left',fill='x',expand=True)
         self.fields[path]=(w,var,multi)
-        if locked:self.locked.append((w,multi))
+        if locked:
+            self.locked.append((w,multi))
 
     def lock_sources(self):
-        for w,multi in self.locked:w.configure(state='normal' if self.unlock.get() else 'disabled')
+        for w,multi in self.locked:
+            w.configure(state='normal' if self.unlock.get() else 'disabled')
 
     def populate(self,data):
+        self._converting = True
         for w,_ in self.locked:w.configure(state='normal')
         for path,(w,var,multi) in self.fields.items():
             value=data
             for key in path:value=value[key]
             if multi:
                 w.delete('1.0','end');w.insert('1.0',str(value))
-            else:var.set(value)
+            else:
+                var.set(value)
         self.lock_sources()
 
     def collect(self):
         data=copy.deepcopy(self.saved)
         for path,(w,var,multi) in self.fields.items():
             original=data
-            for key in path:original=original[key]
+            for key in path:
+                original=original[key]
             raw=w.get('1.0','end-1c').strip() if multi else var.get()
             if isinstance(original,bool):value=bool(raw)
             elif isinstance(original,int):value=int(raw)

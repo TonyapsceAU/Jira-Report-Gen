@@ -4,8 +4,8 @@ import re
 from docx import Document 
 from docx .image .image import Image as DocxImage 
 from docx .enum .section import WD_ORIENT 
+from docx .enum .text import WD_COLOR_INDEX 
 from docx .shared import Pt ,Inches ,Cm 
-from docx .enum .text import WD_PARAGRAPH_ALIGNMENT ,WD_COLOR_INDEX 
 from docx .oxml import OxmlElement ,parse_xml 
 from docx .oxml .ns import qn ,nsdecls 
 from datetime import datetime 
@@ -24,10 +24,17 @@ def load_config ():
     with CONFIG_PATH .open (encoding ="utf-8")as file :
         data =json .load (file )
     return SimpleNamespace (**{
-    section :SimpleNamespace (**values )for section ,values in data .items ()
+        section :SimpleNamespace (**values )for section ,values in data .items ()
     })
 
-config =load_config ()
+config = load_config ()
+
+def measure_size(value):
+    unit = config.report_settings.page_unit.strip().lower()
+    if unit == 'inch': return Inches(value)
+    if unit == 'cm': return Cm(value)
+    if unit == 'mm': return Cm(value / 10)
+    raise ValueError('Unsupported page unit: ' + unit)
 
 def apply_status_highlight (run ,highlight_name ):
     if not highlight_name :
@@ -58,13 +65,13 @@ def map_status (jira_status ,status_mapping ):
 
     if not isinstance (item ,dict ):
         return {
-        "display":jira_status ,
-        "color":""
+            "display":jira_status ,
+            "color":""
         }
 
     return {
-    "display":item .get ("display",jira_status ),
-    "color":item .get ("color","")
+        "display":item .get ("display",jira_status ),
+        "color":item .get ("color","")
     }
 
 def load_status_mapping (logger ):
@@ -89,15 +96,15 @@ def adf_to_blocks (node ):
         # paragraph
         if node_type =="paragraph":
             raw_text =adf_to_text (node )
-            text =raw_text .strip ()
+            text =raw_text.strip()
             if text :
                 blocks .append ({
-                "type":"paragraph",
-                "text":text 
+                    "type":"paragraph",
+                    "text":text 
                 })
             else :
                 blocks .append ({
-                "type":"blank"
+                    "type":"blank"
                 })
             return blocks 
             # ordered list
@@ -107,9 +114,9 @@ def adf_to_blocks (node ):
                 text =adf_to_text (item ).strip ()
                 if text :
                     blocks .append ({
-                    "type":"orderedList",
-                    "order":order ,
-                    "text":text 
+                        "type":"orderedList",
+                        "order":order ,
+                        "text":text 
                     })
                 order +=1 
             return blocks 
@@ -118,9 +125,9 @@ def adf_to_blocks (node ):
         elif node_type =="media":
             attrs =node .get ("attrs",{})
             blocks .append ({
-            "type":"image",
-            "filename":attrs .get ("alt"),
-            "id":attrs .get ("id")
+                "type":"image",
+                "filename":attrs .get ("alt"),
+                "id":attrs .get ("id")
             })
             return blocks 
         for child in node .get ("content",[]):
@@ -178,15 +185,15 @@ def parse_issue (issue ,status_mapping ):
     reply_adf =fields .get ("customfield_10402")
     status_info =map_status (fields ["status"]["name"],status_mapping )
     return {
-    "no":no ,
-    "reportDate":fields .get ("customfield_10785"),
-    "reporter":fields .get ("customfield_10360"),
-    "status":status_info ["display"],
-    "statusColor":status_info ["color"],
-    "title":title ,
-    "descriptionBlocks":adf_to_blocks (description_adf ),
-    "replyBlocks":adf_to_blocks (reply_adf ),
-    "attachments":attachments 
+        "no":no ,
+        "reportDate":fields .get ("customfield_10785"),
+        "reporter":fields .get ("customfield_10360"),
+        "status":status_info ["display"],
+        "statusColor":status_info ["color"],
+        "title":title ,
+        "descriptionBlocks":adf_to_blocks (description_adf ),
+        "replyBlocks":adf_to_blocks (reply_adf ),
+        "attachments":attachments 
     }
 
 def render_blocks (cell ,blocks ,reuse_first_paragraph =False ):
