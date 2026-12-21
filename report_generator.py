@@ -1,4 +1,5 @@
 import threading
+import hashlib
 
 import requests 
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -155,25 +156,43 @@ def _init_download_worker(sessions, lock):
 
 
 
+def _attachment_identity(attachment):
+    return {
+        "id": str(attachment.get("id") or ""),
+        "url": attachment["content"],
+        "size": attachment.get("size"),
+    }
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _download_one_image(email, token, attachment, folder):
     filename = attachment["filename"]
     destination = folder / filename
-    if destination.is_file() and destination.stat().st_size > 0:
-        return filename, "cached"
-    # Download to a temporary file, then atomically publish it only on success.
     temporary = destination.with_name(destination.name + ".part")
     try:
         with _download_state.session.get(attachment["content"], auth=(email, token),
-                          timeout=(10, 60), stream=True) as response:
+                                         timeout=(10, 60), stream=True) as response:
             response.raise_for_status()
             with temporary.open("wb") as output:
                 for chunk in response.iter_content(chunk_size=65536):
                     if chunk:
                         output.write(chunk)
-        if temporary.stat().st_size == 0:
+        actual_size = temporary.stat().st_size
+        if actual_size == 0:
             raise ValueError(f"Empty image download: {filename}")
+        expected_size = attachment.get("size")
+        if expected_size is not None and actual_size != int(expected_size):
+            raise ValueError(f"Incorrect image size: {filename}")
+        digest = _sha256_file(temporary)
         os.replace(temporary, destination)
-        return filename, "downloaded"
+        return filename, {**_attachment_identity(attachment), "sha256": digest}, "downloaded"
     finally:
         if temporary.exists():
             temporary.unlink()
@@ -182,21 +201,50 @@ def _download_one_image(email, token, attachment, folder):
 def download_images_parallel(email, token, reports, logger):
     folder = Path(config.dev_tools.image_folder)
     folder.mkdir(parents=True, exist_ok=True)
+    manifest_path = folder / ".jira_image_cache.json"
+    try:
+        with manifest_path.open("r", encoding="utf-8") as file:
+            manifest = json.load(file)
+        if not isinstance(manifest, dict):
+            manifest = {}
+    except (OSError, ValueError):
+        manifest = {}
+
     attachments = {}
     for report in reports:
         for attachment in report["attachments"]:
             filename = attachment.get("filename")
             if not filename or not attachment.get("content"):
                 continue
-            if Path(filename).name != filename:
+            if filename in (".", "..") or Path(filename).name != filename or "\\" in filename:
                 raise ValueError(f"Unsafe attachment filename: {filename}")
             existing = attachments.get(filename)
-            if existing and existing["content"] != attachment["content"]:
+            if existing and _attachment_identity(existing) != _attachment_identity(attachment):
                 raise ValueError(f"Different Jira attachments share filename: {filename}")
             attachments[filename] = attachment
     if not attachments:
         return
-    write_log(logger, f"Preparing {len(attachments)} attachments (up to {IMAGE_DOWNLOAD_WORKERS} parallel downloads)...")
+
+    pending = {}
+    cached = 0
+    for filename, attachment in attachments.items():
+        destination = folder / filename
+        entry = manifest.get(filename)
+        identity = _attachment_identity(attachment)
+        if (isinstance(entry, dict)
+                and all(entry.get(key) == value for key, value in identity.items())
+                and entry.get("sha256")
+                and destination.is_file()
+                and destination.stat().st_size > 0
+                and _sha256_file(destination) == entry["sha256"]):
+            cached += 1
+        else:
+            pending[filename] = attachment
+
+    write_log(logger, f"Images: {cached} verified cached, {len(pending)} to download.")
+    if not pending:
+        return
+
     sessions = []
     lock = threading.Lock()
     try:
@@ -204,13 +252,23 @@ def download_images_parallel(email, token, reports, logger):
                                 initializer=_init_download_worker,
                                 initargs=(sessions, lock)) as executor:
             futures = {executor.submit(_download_one_image, email, token, attachment, folder): filename
-                       for filename, attachment in attachments.items()}
+                       for filename, attachment in pending.items()}
             for future in as_completed(futures):
-                filename, state = future.result()  # Propagate HTTP/download failures.
+                filename, entry, state = future.result()
+                manifest[filename] = entry
                 write_log(logger, f"{filename}: {state}")
     finally:
         for session in sessions:
             session.close()
+        # Persist successfully downloaded entries even if another download failed.
+        temporary_manifest = manifest_path.with_name(manifest_path.name + ".tmp")
+        try:
+            with temporary_manifest.open("w", encoding="utf-8") as file:
+                json.dump(manifest, file, indent=2, ensure_ascii=False)
+            os.replace(temporary_manifest, manifest_path)
+        finally:
+            if temporary_manifest.exists():
+                temporary_manifest.unlink()
 
 def adf_to_text (node ):
     if not node :
