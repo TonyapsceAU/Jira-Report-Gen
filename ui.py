@@ -3,6 +3,8 @@ import json
 import math
 import os
 import shutil
+import subprocess
+import sys
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
@@ -96,6 +98,7 @@ class Editor:
         self.field(self.dev,('dev_tools','image_folder'),'Image Folder')
         self.field(self.dev,('dev_tools','settings_file'),'Credential Settings File')
         ttk.Label(self.dev,text='Cleanup actions permanently delete files.').pack(anchor='w',pady=12)
+        ttk.Button(self.dev,text='Build EXE',command=self.build_exe).pack(anchor='w',pady=4)
         ttk.Button(self.dev,text='Clear Build Files',command=self.clear_build).pack(anchor='w',pady=4)
         ttk.Button(self.dev,text='Clear Generated Data',command=self.clear_data).pack(anchor='w',pady=4)
         bar=ttk.Frame(host,padding=8);bar.pack(fill='x')
@@ -201,6 +204,26 @@ class Editor:
         try:
             data=read(DEFAULTS_PATH);validate(data);self.populate(data)
         except (OSError,ValueError,KeyError) as e:messagebox.showerror('Restore Defaults',str(e))
+
+    def build_exe(self):
+        if getattr(sys, 'frozen', False):
+            messagebox.showwarning('Build EXE', 'Build EXE is only available when running from Python source.')
+            return
+        if os.name != 'nt':
+            messagebox.showerror('Build EXE', 'build.bat requires Windows.')
+            return
+        batch = CONFIG_DIR / 'build.bat'
+        if not batch.is_file():
+            messagebox.showerror('Build EXE', f'Cannot find build.bat in:\n{CONFIG_DIR}')
+            return
+        if not messagebox.askyesno('Build EXE', 'Run build.bat? Existing release files may be replaced.'):
+            return
+        try:
+            subprocess.Popen(['cmd.exe', '/c', str(batch)], cwd=str(CONFIG_DIR),
+                             creationflags=subprocess.CREATE_NEW_CONSOLE)
+            messagebox.showinfo('Build EXE', 'Build started in a separate console. Check its output for completion.')
+        except OSError as error:
+            messagebox.showerror('Build EXE', str(error))
 
     def clear_build(self):
         if not messagebox.askyesno('Confirm','Permanently delete build/, dist/ and root *.spec files?'):return
