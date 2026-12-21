@@ -1,3 +1,5 @@
+import threading
+
 import requests 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json 
@@ -141,6 +143,16 @@ def adf_to_blocks (node ):
     return blocks 
 
 IMAGE_DOWNLOAD_WORKERS = 4
+_download_state = threading.local()
+
+
+def _init_download_worker(sessions, lock):
+    # Each worker owns its session; sessions are not shared across threads.
+    session = requests.Session()
+    _download_state.session = session
+    with lock:
+        sessions.append(session)
+
 
 
 def _download_one_image(email, token, attachment, folder):
@@ -151,7 +163,7 @@ def _download_one_image(email, token, attachment, folder):
     # Download to a temporary file, then atomically publish it only on success.
     temporary = destination.with_name(destination.name + ".part")
     try:
-        with requests.get(attachment["content"], auth=(email, token),
+        with _download_state.session.get(attachment["content"], auth=(email, token),
                           timeout=(10, 60), stream=True) as response:
             response.raise_for_status()
             with temporary.open("wb") as output:
@@ -185,12 +197,20 @@ def download_images_parallel(email, token, reports, logger):
     if not attachments:
         return
     write_log(logger, f"Preparing {len(attachments)} attachments (up to {IMAGE_DOWNLOAD_WORKERS} parallel downloads)...")
-    with ThreadPoolExecutor(max_workers=IMAGE_DOWNLOAD_WORKERS) as executor:
-        futures = {executor.submit(_download_one_image, email, token, attachment, folder): filename
-                   for filename, attachment in attachments.items()}
-        for future in as_completed(futures):
-            filename, state = future.result()  # Propagate HTTP/download failures.
-            write_log(logger, f"{filename}: {state}")
+    sessions = []
+    lock = threading.Lock()
+    try:
+        with ThreadPoolExecutor(max_workers=IMAGE_DOWNLOAD_WORKERS,
+                                initializer=_init_download_worker,
+                                initargs=(sessions, lock)) as executor:
+            futures = {executor.submit(_download_one_image, email, token, attachment, folder): filename
+                       for filename, attachment in attachments.items()}
+            for future in as_completed(futures):
+                filename, state = future.result()  # Propagate HTTP/download failures.
+                write_log(logger, f"{filename}: {state}")
+    finally:
+        for session in sessions:
+            session.close()
 
 def adf_to_text (node ):
     if not node :
@@ -270,7 +290,8 @@ def generate_report (email ,token ,output_file ,logger =None ):
     config = load_config()
     status_mapping =load_status_mapping (logger )
     write_log (logger ,"Searching Jira...")
-    response =requests .get (
+    with requests.Session() as jira_session:
+        response =jira_session.get(
     config.data_sources.url ,
     auth =(email ,token ),
     params ={
@@ -282,7 +303,8 @@ def generate_report (email ,token ,output_file ,logger =None ):
     "Accept":"application/json"
     }
     )
-    search_data =response .json ()
+        response.raise_for_status()
+        search_data = response.json()
     write_log (logger ,f"Found {len (search_data ['issues'])} issues")
     reports =[]
     for issue in search_data["issues"]:

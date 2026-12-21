@@ -358,4 +358,6 @@ Check:
 
 # road map 
 - status without mapping : Fixing, READY TO SIT, READY TO UGCS
-- 40.22
+- rename image to support files/downloads?
+- delete after generation(user can toggle to keep)
+- should we allow user to set the IMAGE_DOWNLOAD_WORKERS value?
