@@ -357,7 +357,6 @@ Check:
 
 
 # road map 
-- C. Image Caching
 - Optimize Word Report Generation
 - Add Performance Monitoring
 - rename image to support files/downloads?

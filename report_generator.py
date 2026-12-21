@@ -408,6 +408,7 @@ def generate_report (email ,token ,output_file ,logger =None ):
     run =title .add_run (f"{config.report_settings.report_title } (last updates {generated_date })")
     run .bold =True 
     run .underline =True 
+    run .font .name = config.report_settings.font_name
     run .font .size =Pt (config.report_settings.title_font_size )
     # table
     # table setting
@@ -419,12 +420,6 @@ def generate_report (email ,token ,output_file ,logger =None ):
     for column ,width in zip (table .columns ,config.report_settings.table_column_widths ):
         column .width =Inches (float (width ))
     header =table .rows [0 ].cells 
-    header [0 ].text ="No."
-    header [1 ].text ="Report Date"
-    header [2 ].text ="Reporter"
-    header [3 ].text ="Status"
-    header [4 ].text ="Reported Issue and Comment"
-    header [5 ].text ="ASL Reply"
     # table filling
     for i ,text in enumerate (config.report_settings.table_headers ):
         cell =header [i ]
@@ -435,10 +430,16 @@ def generate_report (email ,token ,output_file ,logger =None ):
     for cell ,width in zip (table .rows [0 ].cells ,config.report_settings.table_column_widths ):
         cell .width =Inches (float (width ))
     set_repeat_table_header (table .rows [0 ])
+    # Define the font at style level instead of revisiting every run later.
+    table_style = doc.styles["Table Grid"]
+    table_style.font.name = config.report_settings.font_name
+    table_style.font.size = Pt(config.report_settings.font_size)
+    # Cache converted widths once; avoid converting six values per row.
+    widths = [measure_size(float(width)) for width in config.report_settings.table_column_widths]
     for report in reports :
         row =table .add_row ().cells 
-        for cell ,width in zip (row ,config.report_settings.table_column_widths ):
-            cell .width =Inches (float (width ))
+        for cell, width in zip(row, widths):
+            cell.width = width
         row [0 ].text =f"{report ['no']}."
         row [1 ].text =str (report ["reportDate"])
         row [2 ].text =str (report ["reporter"])
@@ -456,17 +457,8 @@ def generate_report (email ,token ,output_file ,logger =None ):
         cell .add_paragraph ()
         render_blocks (row [4 ],report ["descriptionBlocks"])
         render_blocks (row [5 ],report ["replyBlocks"],reuse_first_paragraph =True )
-    for paragraph in doc .paragraphs :
-        for run in paragraph .runs :
-            run .font .name =config.report_settings.font_name 
-            run .font .size =Pt (config.report_settings.font_size )
-    for report_table in doc .tables :
-        for report_row in report_table .rows :
-            for report_cell in report_row .cells :
-                for paragraph in report_cell .paragraphs :
-                    for run in paragraph .runs :
-                        run .font .name =config.report_settings.font_name 
-                        run .font .size =Pt (config.report_settings.font_size )
+    # Normal and Table Grid styles supply the font to all text runs.
+    # Explicit bold, underline, highlight and image formatting remain intact.
     doc .save (output_file )
     print (f"{output_file } generated")
     write_log (logger ,"Done")
