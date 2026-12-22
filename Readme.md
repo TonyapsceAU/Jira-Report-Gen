@@ -36,19 +36,31 @@ Jira API URL, JQL query, maximum results, requested fields, and Status Mapping f
 Edit report title, font name, font sizes, page orientation, measurement unit, margins, gutter, gutter position, six column widths, table headers, and image padding.
 
 - Margins and gutter use the selected page unit (`inch`, `cm`, or `mm`).
-- Column widths and image padding are always measured in **inches**.
-- Switching the page unit does **not** automatically convert existing margin values.
+- Column widths and image padding use the selected page unit, just like margins and gutter.
+- Switching between `inch`, `cm`, and `mm` automatically converts all dimensions while preserving their physical sizes.
 - Images automatically shrink to fit the available width in their table cell while preserving aspect ratio.
 
 ## Dev Tools
 
 - **Debug Mode:** Enable or disable debug output.
-- **Folder:** Set the attachment image directory.
+- **Folder:** Set the attachment/cache directory (`dev_tools.folder`, default: `attachments`).
+- **Image Download Workers:** Set concurrent attachment downloads from **1 to 8** (default: **4**).
+- **Build EXE:** Run `build.bat` from Python source mode (Windows only).
 - **Credential Settings File:** Set the filename used for locally saved Jira credentials.
 - **Clear Build Files:** Delete `build/`, `dist/`, and root-level `*.spec` files.
-- **Clear Generated Data:** Delete `images/` and root-level `*.docx` files.
+- **Clear Generated Data:** Delete the configured attachment folder (normally `attachments/`) and root-level `*.docx` files.
 
 Cleanup actions request confirmation and permanently delete matching files. Back up important files first.
+
+## Attachment Handling and Performance
+
+- **Parallel Image Downloads:** Download multiple attachments concurrently; configure 1–8 workers in Dev Tools (default 4).
+- **HTTP Connection Reuse:** Each download worker reuses its own `requests.Session()`.
+- **Image Caching:** Verified attachments are reused using Jira metadata and SHA-256 checks. The cache manifest is stored in the configured attachment folder.
+- **Word Report Optimization:** Reduce repeated font formatting and column-width calculations.
+- **Performance Monitoring:** Log time spent on Jira API, issue parsing, attachment processing, Word creation, and DOCX saving.
+- **Generation Timer:** Show the total time in the GUI log and completion dialog.
+- **Optional Attachment Cleanup:** The **Delete attachments after generation** checkbox is off by default. When enabled, it deletes the configured attachment folder after a successful report. Hover over the checkbox for a short explanation. Deleting the folder also removes the image cache.
 
 ## Save, Reset, Restore Defaults
 
@@ -59,7 +71,8 @@ Cleanup actions request confirmation and permanently delete matching files. Back
 
 - **Reset Changes:** Discard unsaved edits and return to the last saved settings in the current UI session.
 - **Restore Defaults:** Load `config_defaults.json` into the form; review the values and click **Save Settings** to apply them.
-- Invalid values such as negative margins and nonpositive column widths are rejected.
+- Invalid values such as negative margins, nonpositive column widths, or worker counts outside 1–8 are rejected.
+- **Unsaved changes reminder:** When changing configuration tabs, leaving Configuration, or closing the application, choose **Save**, **Discard**, or **Cancel**.
 
 ## Configuration Files
 
@@ -70,7 +83,7 @@ Cleanup actions request confirmation and permanently delete matching files. Back
 | `settings.json` | Jira email and API token saved locally. Do not share. |
 | `Status mapping.xlsx` | Jira status mapping, display values, and highlight colours. |
 
-The updated report generator and Phase 2 UI no longer require `config.py`. Keep a backup until the migration is verified. For the Phase 2 release, rename `ui_phase2.py` to `ui.py` before running or building.
+The updated report generator and Phase 2 UI no longer require `config.py`. Keep a backup until the migration is verified. Use the current `ui.py` when running or building.
 
 ---
 
@@ -111,12 +124,19 @@ Alternatively, run:
 python -m PyInstaller --onefile --windowed --name "Jira Report Generator" main.py
 ```
 
-Output:
+Release output:
 
 ```text
 dist/
-└── Jira Report Generator.exe
+├── Jira Report Generator/
+│   ├── Jira Report Generator.exe
+│   ├── Status mapping.xlsx
+│   ├── config.json
+│   └── config_defaults.json
+└── Jira Report Generator.zip
 ```
+
+The ZIP contains the release folder for distribution.
 
 **EXE deployment:** Place `config.json`, `config_defaults.json`, and `Status mapping.xlsx` beside `Jira Report Generator.exe`. These JSON files remain editable without rebuilding the EXE. Rebuild the EXE when Python code changes.
 
@@ -142,7 +162,7 @@ Double-click `GenDatasClear.bat` to remove generated report data.
 
 The following items will be deleted:
 
-- `images/` folder and all its contents
+- configured attachment folder (`attachments/` by default) and all its contents
 - All `.docx` files in the project root
 
 The script will ask for confirmation before deleting files.
@@ -152,7 +172,7 @@ The script will ask for confirmation before deleting files.
 | Batch File | Files / Folders Removed |
 |---|---|
 | `buildClear.bat` | `build/`, `dist/`, `*.spec` |
-| `GenDatasClear.bat` | `images/`, `*.docx` |
+| `GenDatasClear.bat` | configured attachment folder, `*.docx` |
 
 **Warning:** Deleted files cannot be recovered through these scripts. Back up important reports before running cleanup.
 
@@ -253,7 +273,8 @@ Example:
 Loading status mapping...
 Searching Jira...
 Found 39 issues
-Downloading image-20261209-032418.png
+Images: 15 verified cached, 5 to download.
+[Performance] Image downloads and cache checks: 4.50s
 Generating DOCX...
 Done
 ```
@@ -353,8 +374,45 @@ Check:
 
 ---
 
+## Performance Benchmark / 效能測試
+
+| Version / 版本 | Total Time / 總時間 |
+|---|---:|
+| Original / 原始版本 | 40.22 s |
+| Parallel Image Downloads / 並行圖片下載 | 12.40 s |
+
+**Measured time reduction / 實測時間減少：約 69.2%。** Actual performance depends on Jira response time, network conditions, attachment sizes, and cache state.
+
+## 繁體中文快速指南
+
+### 效能改善
+
+- **並行圖片下載：** Dev Tools 可設定 1–8 個 Workers，預設 4 個。
+- **HTTP 連線重用：** 減少重複建立連線的時間。
+- **圖片快取：** 使用 Jira 附件資料及 SHA-256 驗證，避免重複下載。
+- **Word 報告優化：** 減少重複格式設定及欄寬計算。
+- **效能監測及計時器：** Log 會顯示各處理階段及總生成時間。
+
+### 設定及操作
+
+1. 在 **Generate Report** 輸入 Jira Email、API Token 及輸出檔名。
+2. 在 **Configuration** 的 Data Sources、Report Settings、Dev Tools 修改設定，再按 **Save Settings**。
+3. 切換設定分頁或關閉程式時，如有未儲存修改，會提示 **Save / Discard / Cancel**。
+4. 切換 inch、cm、mm 時，Margins、Gutter、欄寬及圖片 Padding 會自動換算，保持實際尺寸。
+5. 勾選 **Delete attachments after generation** 可在報告成功生成後清除附件及快取；預設關閉，下次需重新下載。
+6. **Dev Tools** 提供 Build EXE、Clear Build Files、Clear Generated Data；刪除前請備份重要資料。
+
+### 發佈方式
+
+執行 `build.bat` 後，`dist/` 會包含 `Jira Report Generator/` 及同名 ZIP。EXE 旁需保留 `config.json`、`config_defaults.json`、`Status mapping.xlsx`。修改 JSON 設定無需重新 Build EXE。
+
+---
+
 # Version
 
 
 # road map 
 - status without mapping : Fixing, READY TO SIT, READY TO UGCS
+- Lazy Loading
+- Reduce Heavy Dependencies
+- Measure Startup Time

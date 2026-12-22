@@ -352,12 +352,15 @@ def attach_tooltip(widget, text):
     widget.bind("<ButtonPress>", hide, add="+")
 
 
-def launch_ui():
+def launch_ui(startup_mark=None, startup_finish=None):
+    mark = startup_mark or (lambda label: None)
     root=tk.Tk();root.title('Jira Report Generator');root.geometry('850x660')
+    mark('Tk root created')
     tabs=ttk.Notebook(root);tabs.pack(fill='both',expand=True)
     home=ttk.Frame(tabs,padding=15);settings=ttk.Frame(tabs)
     tabs.add(home,text='Generate Report');tabs.add(settings,text='Configuration')
     creds=read(credentials_file(),{})
+    mark('Credentials configuration loaded')
     entries=[]
     for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',creds.get('token',''),True),('Output File','Production_Issue_Log.docx',False)]):
         ttk.Label(home,text=label).grid(row=row,column=0,sticky='w',pady=5)
@@ -408,6 +411,7 @@ def launch_ui():
                    'Frees storage space; attachments must be downloaded again next time.')
     ttk.Button(action_row, text='Generate Report', command=generate).pack(side='left')
     editor = Editor(settings)
+    mark('Configuration editor initialized')
     active_main_tab = [tabs.select()]
     switching_main_tab = [False]
 
@@ -431,4 +435,7 @@ def launch_ui():
             root.destroy()
 
     root.protocol('WM_DELETE_WINDOW', on_close)
+    mark('Widgets constructed; entering event loop')
+    if startup_finish is not None:
+        root.after_idle(startup_finish)
     root.mainloop()
