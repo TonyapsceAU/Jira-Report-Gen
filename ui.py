@@ -116,6 +116,8 @@ class Editor:
         for title,fn in [('Save Settings',self.save),('Reset Changes',self.reset),('Restore Defaults',self.restore)]:
             ttk.Button(bar,text=title,command=fn).pack(side='left',padx=4)
         self.populate(self.saved)
+        self._display_unit = self.saved['report_settings']['page_unit']
+        self._saved_snapshot = self.field_snapshot()
         self.fields[('report_settings','page_unit')][1].trace_add('write', self.on_unit_change)
 
     def on_unit_change(self, *_):
@@ -184,7 +186,7 @@ class Editor:
             else:
                 var.set(value)
         self.lock_sources()
-        self._saved_snapshot = getattr(self, '_saved_snapshot', None)
+        self._display_unit = data['report_settings']['page_unit']
 
     def field_snapshot(self):
         return {path: (w.get('1.0', 'end-1c') if multi else var.get())
