@@ -16,7 +16,6 @@ from docx .oxml .ns import qn ,nsdecls
 from datetime import datetime 
 from emailandtoken import *
 import os 
-import pandas as pd 
 import sys 
 from pathlib import Path 
 from types import SimpleNamespace 
@@ -79,18 +78,43 @@ def map_status (jira_status ,status_mapping ):
         "color":item .get ("color","")
     }
 
-def load_status_mapping (logger ):
-    write_log (logger ,"Loading status mapping...")
-    df =pd .read_excel (config.data_sources.mapping_file )
-    mapping ={}
-    for _ ,row in df .iterrows ():
-        jira_status =str (row ["Jira"]).strip ().upper ()
-        export_status =str (row ["Export Display"]).strip ()
-        highlight_color =""
-        if pd .notna (row .iloc [3 ]):
-            highlight_color =str (row .iloc [3 ]).strip ()
-        mapping [jira_status ]={"display":export_status ,"color":highlight_color }
-    return mapping 
+def load_status_mapping(logger):
+    """Read Jira status mapping without importing pandas/numpy at startup."""
+    from openpyxl import load_workbook  # Imported only when generating a report.
+
+    write_log(logger, "Loading status mapping...")
+    workbook = load_workbook(config.data_sources.mapping_file, read_only=True, data_only=True)
+    try:
+        sheet = workbook.active  # pandas.read_excel defaults to the first sheet.
+        rows = sheet.iter_rows(values_only=True)
+        headers = next(rows, None)
+        if headers is None:
+            return {}
+        header_names = [str(value).strip() if value is not None else "" for value in headers]
+        try:
+            jira_index = header_names.index("Jira")
+            display_index = header_names.index("Export Display")
+        except ValueError as error:
+            raise ValueError("Status mapping.xlsx requires Jira and Export Display columns") from error
+
+        mapping = {}
+        for row in rows:
+            # Preserve the existing mapping rules: Jira key uppercased,
+            # Export Display as text, highlight from the fourth column.
+            # Blank rows are ignored instead of creating a 'NAN' mapping.
+            if not any(value is not None for value in row):
+                continue
+            def text_at(index):
+                value = row[index] if index < len(row) else None
+                return "nan" if value is None else str(value).strip()
+            jira_status = text_at(jira_index).upper()
+            export_status = text_at(display_index)
+            color = row[3] if len(row) > 3 else None
+            highlight_color = "" if color is None else str(color).strip()
+            mapping[jira_status] = {"display": export_status, "color": highlight_color}
+        return mapping
+    finally:
+        workbook.close()
 
 def adf_to_blocks (node ):
     blocks =[]

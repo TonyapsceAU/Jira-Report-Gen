@@ -415,4 +415,3 @@ Check:
 - status without mapping : Fixing, READY TO SIT, READY TO UGCS
 - Lazy Loading
 - Reduce Heavy Dependencies
-- Measure Startup Time
