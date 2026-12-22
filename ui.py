@@ -9,7 +9,10 @@ from time import perf_counter
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
-from report_generator import generate_report, CONFIG_DIR, CONFIG_PATH
+# Keep report-generation dependencies out of the GUI startup path.
+CONFIG_DIR = (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False)
+              else Path(__file__).resolve().parent)
+CONFIG_PATH = CONFIG_DIR / 'config.json' 
 
 UNIT_INCHES = {'inch': 1.0, 'cm': 1 / 2.54, 'mm': 1 / 25.4}
 DIMENSION_PATHS = [('report_settings', 'gutter'), ('report_settings', 'image_cell_padding')]
@@ -380,6 +383,9 @@ def launch_ui(startup_mark=None, startup_finish=None):
             start_time = perf_counter()
             write('Timer started: generating report...')
             try:
+                import_start = perf_counter()
+                from report_generator import generate_report
+                write(f'[Performance] Load report generator modules: {perf_counter() - import_start:.2f}s')
                 generate_report(email,token,output,logger=write)
             except Exception as e:
                 elapsed = perf_counter() - start_time

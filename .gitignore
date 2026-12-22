@@ -5,6 +5,9 @@
 __pycache__
 emailandtoken.py
 *.png
+*.jpg
+*.jpeg
+*pdf
 *.zip
 Test_Summary.md
 APWMS_Email_Notification_Actions.xlsx
