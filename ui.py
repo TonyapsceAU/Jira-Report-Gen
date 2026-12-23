@@ -242,6 +242,9 @@ class Editor:
     def save(self, show_message=True):
         try:
             data = self.collect()
+            # Preserve preferences changed by the Generate Report tab since editor initialization.
+            current = read(CONFIG_PATH)
+            data['ui_preferences'] = current.get('ui_preferences', {'delete_attachments_after_generation': False})
             save(CONFIG_PATH, data)
             self.saved = copy.deepcopy(data)
             self._saved_snapshot = self.field_snapshot()
@@ -373,7 +376,24 @@ def launch_ui(startup_mark=None, startup_finish=None):
         entry.grid(row=row,column=1,sticky='ew',pady=5);entry.insert(0,value);entries.append(entry)
     log=tk.Text(home,height=15,width=75);log.grid(row=4,column=0,columnspan=2,sticky='nsew',pady=10)
     home.columnconfigure(1,weight=1);home.rowconfigure(4,weight=1)
-    delete_attachments = tk.BooleanVar(value=False)
+    # This preference lives in config.json, independently of the editor's Save Settings.
+    preferences = read(CONFIG_PATH).get('ui_preferences', {})
+    if not isinstance(preferences, dict):
+        preferences = {}
+    saved_cleanup = preferences.get('delete_attachments_after_generation', False)
+    delete_attachments = tk.BooleanVar(value=saved_cleanup if isinstance(saved_cleanup, bool) else False)
+
+    def persist_cleanup_toggle():
+        previous = not delete_attachments.get()
+        try:
+            current = read(CONFIG_PATH)
+            current.setdefault('ui_preferences', {})['delete_attachments_after_generation'] = delete_attachments.get()
+            save(CONFIG_PATH, current)
+            # Keep the editor's saved copy in sync without marking its fields as modified.
+            editor.saved['ui_preferences'] = current['ui_preferences'].copy()
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            delete_attachments.set(previous)
+            messagebox.showerror('Save Preference Failed', str(error))
     def generate():
         email,token,output=[x.get().strip() for x in entries]
         if not all((email,token,output)):
@@ -413,7 +433,7 @@ def launch_ui(startup_mark=None, startup_finish=None):
     toggle_area = ttk.Frame(action_row)
     toggle_area.pack(side='left', padx=(0, 12))
     cleanup_checkbox = ttk.Checkbutton(toggle_area, text='Delete attachments after generation',
-                                       variable=delete_attachments)
+                                       variable=delete_attachments, command=persist_cleanup_toggle)
     cleanup_checkbox.pack(anchor='w')
     attach_tooltip(cleanup_checkbox,
                    'Frees storage space; attachments must be downloaded again next time.')
