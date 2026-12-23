@@ -3,6 +3,9 @@ import hashlib
 from time import perf_counter
 
 import requests 
+import time
+from email.utils import parsedate_to_datetime
+from datetime import timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json 
 import re 
@@ -197,12 +200,43 @@ def _sha256_file(path):
     return digest.hexdigest()
 
 
+def request_with_retry(session, url, *, logger=None, **kwargs):
+    """Retry only transient HTTP/network errors, with bounded exponential backoff."""
+    max_attempts = 3
+    for attempt in range(max_attempts):
+        try:
+            response = session.get(url, **kwargs)
+            if response.status_code not in (429, 500, 502, 503, 504):
+                response.raise_for_status()
+                return response
+            response.raise_for_status()
+        except (requests.Timeout, requests.ConnectionError, requests.HTTPError) as error:
+            status = getattr(getattr(error, 'response', None), 'status_code', None)
+            transient = isinstance(error, (requests.Timeout, requests.ConnectionError)) or status in (429, 500, 502, 503, 504)
+            if not transient or attempt == max_attempts - 1:
+                raise
+            delay = min(2 ** attempt, 8)
+            response = getattr(error, 'response', None)
+            if response is not None:
+                retry_after = response.headers.get('Retry-After')
+                if retry_after:
+                    try:
+                        delay = max(0, min(float(retry_after), 30))
+                    except ValueError:
+                        try:
+                            delay = max(0, min((parsedate_to_datetime(retry_after) - datetime.now(timezone.utc)).total_seconds(), 30))
+                        except (ValueError, TypeError, OverflowError):
+                            pass
+                response.close()
+            write_log(logger, f'Temporary Jira/network error. Retrying in {delay:g}s (attempt {attempt + 2}/{max_attempts}).')
+            time.sleep(delay)
+
 def _download_one_image(email, token, attachment, folder):
     filename = attachment["filename"]
     destination = folder / filename
     temporary = destination.with_name(destination.name + ".part")
     try:
-        with _download_state.session.get(attachment["content"], auth=(email, token),
+        with request_with_retry(_download_state.session, attachment["content"], auth=(email, token),
                                          timeout=(10, 60), stream=True) as response:
             response.raise_for_status()
             with temporary.open("wb") as output:
@@ -393,7 +427,7 @@ def generate_report (email ,token ,output_file ,logger =None, progress=None ):
     if progress: progress('jira', 0, 1)
     write_log (logger ,"Searching Jira...")
     with requests.Session() as jira_session:
-        response =jira_session.get(
+        response =request_with_retry(jira_session,
     config.data_sources.url ,
     auth =(email ,token ),
     params ={

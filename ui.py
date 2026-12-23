@@ -21,6 +21,33 @@ DIMENSION_PATHS = [('report_settings', 'gutter'), ('report_settings', 'image_cel
 DIMENSION_PATHS += [('report_settings', 'page_margins', side) for side in ('top', 'bottom', 'left', 'right')]
 DIMENSION_PATHS += [('report_settings', 'table_column_widths', i) for i in range(6)]
 
+def friendly_report_error(error):
+    """Provide actionable messages without exposing API tokens or response bodies."""
+    import requests
+    if isinstance(error, requests.HTTPError):
+        status = error.response.status_code if error.response is not None else None
+        messages = {
+            400: 'Jira rejected the request. Check the JQL query and configured fields.',
+            401: 'Jira authentication failed. Check your email and API token.',
+            403: 'Access denied. Check your Jira project and attachment permissions.',
+            404: 'Jira endpoint or attachment not found. Check the API URL.',
+            429: 'Jira rate limit reached. Retries were unsuccessful. Try again later or reduce download workers.',
+            500: 'Jira server error. Please try again later.',
+            502: 'Jira gateway error. Please try again later.',
+            503: 'Jira service unavailable. Please try again later.',
+            504: 'Jira gateway timeout. Please try again later.',
+        }
+        return messages.get(status, f'Jira HTTP error ({status}). Please check the connection and settings.')
+    if isinstance(error, requests.Timeout):
+        return 'Connection to Jira timed out after retries. Check the network and try again.'
+    if isinstance(error, requests.ConnectionError):
+        return 'Unable to connect to Jira after retries. Check your internet connection or VPN.'
+    if isinstance(error, PermissionError):
+        return 'Cannot write the report. Close the DOCX if it is open in Word and check folder permissions.'
+    if isinstance(error, FileNotFoundError):
+        return 'Required file not found: ' + str(error.filename or 'Check the status mapping and output paths.')
+    return str(error)
+
 def convert_dimensions(data, new_unit):
     result = copy.deepcopy(data)
     old_unit = result['report_settings']['page_unit']
@@ -520,7 +547,7 @@ def launch_ui(startup_mark=None, startup_finish=None):
                                     report_events.put(('progress', (stage, done, total))))
                 report_events.put(('success', (perf_counter() - start_time, output, cleanup_requested)))
             except Exception as error:
-                report_events.put(('error', (perf_counter() - start_time, str(error))))
+                report_events.put(('error', (perf_counter() - start_time, friendly_report_error(error))))
 
         try:
             threading.Thread(target=worker, name='JiraReportWorker', daemon=True).start()
