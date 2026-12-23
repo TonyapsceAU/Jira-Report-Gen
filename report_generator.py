@@ -79,37 +79,40 @@ def map_status (jira_status ,status_mapping ):
     }
 
 def load_status_mapping(logger):
-    """Read the status mapping by column name, including Highlight color in column C."""
-    from openpyxl import load_workbook
+    """Read Jira status mapping without importing pandas/numpy at startup."""
+    from openpyxl import load_workbook  # Imported only when generating a report.
 
     write_log(logger, "Loading status mapping...")
-    mapping_path = Path(config.data_sources.mapping_file)
-    if not mapping_path.is_absolute():
-        mapping_path = CONFIG_DIR / mapping_path
-    workbook = load_workbook(mapping_path, read_only=True, data_only=True)
+    workbook = load_workbook(config.data_sources.mapping_file, read_only=True, data_only=True)
     try:
-        rows = workbook.active.iter_rows(values_only=True)
+        sheet = workbook.active  # pandas.read_excel defaults to the first sheet.
+        rows = sheet.iter_rows(values_only=True)
         headers = next(rows, None)
         if headers is None:
-            raise ValueError("Status mapping workbook is empty")
-        normalized = [str(x).strip().casefold() if x is not None else "" for x in headers]
-        required = ("jira", "export display", "highlight color")
-        missing = [name for name in required if name not in normalized]
-        if missing:
-            raise ValueError("Status mapping missing columns: " + ", ".join(missing))
-        jira_idx, display_idx, color_idx = (normalized.index(name) for name in required)
+            return {}
+        header_names = [str(value).strip() if value is not None else "" for value in headers]
+        try:
+            jira_index = header_names.index("Jira")
+            display_index = header_names.index("Export Display")
+        except ValueError as error:
+            raise ValueError("Status mapping.xlsx requires Jira and Export Display columns") from error
+
         mapping = {}
         for row in rows:
-            jira = row[jira_idx] if jira_idx < len(row) else None
-            if jira is None or not str(jira).strip():
+            # Preserve the existing mapping rules: Jira key uppercased,
+            # Export Display as text, highlight from the fourth column.
+            # Blank rows are ignored instead of creating a 'NAN' mapping.
+            if not any(value is not None for value in row):
                 continue
-            display = row[display_idx] if display_idx < len(row) else None
-            color = row[color_idx] if color_idx < len(row) else None
-            key = str(jira).strip().upper()
-            mapping[key] = {
-                "display": str(display).strip() if display is not None else key,
-                "color": str(color).strip().upper() if color is not None else "",
-            }
+            def text_at(index):
+                value = row[index] if index < len(row) else None
+                return "nan" if value is None else str(value).strip()
+            jira_status = text_at(jira_index).upper()
+            export_status = text_at(display_index)
+            color_idx = header_names.index("Highlight color") if "Highlight color" in header_names else 3
+            color = row[color_idx] if len(row) > color_idx else None
+            highlight_color = "" if color is None else str(color).strip()
+            mapping[jira_status] = {"display": export_status, "color": highlight_color}
         return mapping
     finally:
         workbook.close()
@@ -220,7 +223,7 @@ def _download_one_image(email, token, attachment, folder):
             temporary.unlink()
 
 
-def download_images_parallel(email, token, reports, logger):
+def download_images_parallel(email, token, reports, logger, progress=None):
     folder = Path(config.dev_tools.folder)
     folder.mkdir(parents=True, exist_ok=True)
     manifest_path = folder / ".jira_image_cache.json"
@@ -264,6 +267,7 @@ def download_images_parallel(email, token, reports, logger):
             pending[filename] = attachment
 
     write_log(logger, f"Images: {cached} verified cached, {len(pending)} to download.")
+    if progress: progress('images', cached, len(attachments))
     if not pending:
         return
 
@@ -283,6 +287,9 @@ def download_images_parallel(email, token, reports, logger):
                 filename, entry, state = future.result()
                 manifest[filename] = entry
                 write_log(logger, f"{filename}: {state}")
+                if progress:
+                    cached += 1
+                    progress('images', cached, len(attachments))
     finally:
         for session in sessions:
             session.close()
@@ -369,7 +376,7 @@ def write_log (logger ,msg ):
     if logger :
         logger (msg )
 
-def generate_report (email ,token ,output_file ,logger =None ):
+def generate_report (email ,token ,output_file ,logger =None, progress=None ):
     global config
     performance_start = perf_counter()
     stage_start = performance_start
@@ -379,9 +386,11 @@ def generate_report (email ,token ,output_file ,logger =None ):
         write_log(logger, f"[Performance] {stage}: {now - stage_start:.2f}s")
         stage_start = now
 
+    if progress: progress('configuration', 0, 1)
     config = load_config()
     status_mapping =load_status_mapping (logger )
     timing("Load configuration and status mapping")
+    if progress: progress('jira', 0, 1)
     write_log (logger ,"Searching Jira...")
     with requests.Session() as jira_session:
         response =jira_session.get(
@@ -399,14 +408,17 @@ def generate_report (email ,token ,output_file ,logger =None ):
         response.raise_for_status()
         search_data = response.json()
     timing("Jira API request")
+    if progress: progress('issues', 0, 1)
     write_log (logger ,f"Found {len (search_data ['issues'])} issues")
     reports =[]
     for issue in search_data["issues"]:
         reports.append(parse_issue(issue, status_mapping))
     timing("Parse Jira issues")
+    if progress: progress('images', 0, 0)
     # Download independently; all workers finish before Word rendering begins.
-    download_images_parallel(email, token, reports, logger)
+    download_images_parallel(email, token, reports, logger, progress=progress)
     timing("Image downloads and cache checks")
+    if progress: progress('word', 0, 1)
 
     if (config.dev_tools.debug ):
         with open ("reports.json","w",encoding ="utf-8")as f :
@@ -498,8 +510,10 @@ def generate_report (email ,token ,output_file ,logger =None ):
     # Normal and Table Grid styles supply the font to all text runs.
     # Explicit bold, underline, highlight and image formatting remain intact.
     timing("Build Word document")
+    if progress: progress('save', 0, 1)
     doc .save (output_file )
     timing("Save DOCX")
+    if progress: progress('complete', 1, 1)
     write_log(logger, f"[Performance] Total generator time: {perf_counter() - performance_start:.2f}s")
     print (f"{output_file } generated")
     write_log (logger ,"Done")

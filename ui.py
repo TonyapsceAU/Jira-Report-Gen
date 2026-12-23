@@ -378,6 +378,12 @@ def launch_ui(startup_mark=None, startup_finish=None):
         entry.grid(row=row,column=1,sticky='ew',pady=5);entry.insert(0,value);entries.append(entry)
     log=tk.Text(home,height=15,width=75);log.grid(row=4,column=0,columnspan=2,sticky='nsew',pady=10)
     home.columnconfigure(1,weight=1);home.rowconfigure(4,weight=1)
+    progress_area = ttk.Frame(home)
+    progress_area.grid(row=5, column=0, columnspan=2, sticky='ew', pady=(0, 5))
+    progress_label = ttk.Label(progress_area, text='Ready')
+    progress_label.pack(anchor='w')
+    progress_bar = ttk.Progressbar(progress_area, mode='determinate', maximum=100)
+    progress_bar.pack(fill='x')
     # This preference lives in config.json, independently of the editor's Save Settings.
     preferences = read(CONFIG_PATH).get('ui_preferences', {})
     if not isinstance(preferences, dict):
@@ -414,9 +420,27 @@ def launch_ui(startup_mark=None, startup_finish=None):
                 event, payload = report_events.get_nowait()
                 if event == 'log':
                     write(payload)
+                elif event == 'progress':
+                    stage, done, total = payload
+                    start, end, description = {
+                        'configuration': (5, 10, 'Loading configuration'),
+                        'jira': (10, 25, 'Searching Jira'),
+                        'issues': (25, 35, 'Processing issues'),
+                        'images': (35, 75, 'Downloading attachments'),
+                        'word': (75, 90, 'Building Word document'),
+                        'save': (90, 98, 'Saving DOCX'),
+                        'complete': (100, 100, 'Complete'),
+                    }[stage]
+                    fraction = done / total if total else 0
+                    percent = round(start + (end - start) * min(1, fraction))
+                    progress_bar['value'] = percent
+                    detail = f' ({done}/{total})' if stage == 'images' and total else ''
+                    progress_label.configure(text=f'{description}{detail} | {percent}%')
                 elif event in ('success', 'error'):
                     running[0] = False
                     generate_button.configure(state='normal')
+                    if event == 'error':
+                        progress_label.configure(text='Failed')
                     elapsed = payload[0]
                     timing = f'{elapsed:.2f} seconds ({elapsed / 60:.2f} minutes)'
                     if event == 'error':
@@ -455,6 +479,8 @@ def launch_ui(startup_mark=None, startup_finish=None):
         cleanup_requested = delete_attachments.get()  # Snapshot at start.
         log.delete('1.0', 'end')
         write('Timer started: generating report...')
+        progress_bar['value'] = 0
+        progress_label.configure(text='Starting | 0%')
         running[0] = True
         generate_button.configure(state='disabled')
         start_time = perf_counter()
@@ -467,7 +493,9 @@ def launch_ui(startup_mark=None, startup_finish=None):
                 report_events.put(('log', f'[Performance] Load report generator modules: '
                                           f'{perf_counter() - import_start:.2f}s'))
                 generate_report(email, token, output,
-                                logger=lambda message: report_events.put(('log', message)))
+                                logger=lambda message: report_events.put(('log', message)),
+                                progress=lambda stage, done, total:
+                                    report_events.put(('progress', (stage, done, total))))
                 report_events.put(('success', (perf_counter() - start_time, output, cleanup_requested)))
             except Exception as error:
                 report_events.put(('error', (perf_counter() - start_time, str(error))))
