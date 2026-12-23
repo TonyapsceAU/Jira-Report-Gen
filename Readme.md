@@ -417,9 +417,9 @@ Check:
 + API Token Security
 + Background Report Generation
 + Progress Bar
-- Better Error Handling
-- Open Report Button
-- auto Open Report
++ Better Error Handling
++ Open Report Button
++ auto Open Report
 - Output Folder Selection
 - Cancel Generation
 - Dark Mode

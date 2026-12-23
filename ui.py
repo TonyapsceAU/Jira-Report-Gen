@@ -11,6 +11,7 @@ from time import perf_counter
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
+from credential_store import load_token, save_token
 # Keep report-generation dependencies out of the GUI startup path.
 CONFIG_DIR = (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False)
               else Path(__file__).resolve().parent)
@@ -397,9 +398,23 @@ def launch_ui(startup_mark=None, startup_finish=None):
     home=ttk.Frame(tabs,padding=15);settings=ttk.Frame(tabs)
     tabs.add(home,text='Generate Report');tabs.add(settings,text='Configuration')
     creds=read(credentials_file(),{})
+    legacy_token = creds.get('token', '')
+    try:
+        secure_token = load_token()
+        if legacy_token:
+            save_token(creds.get('email', ''), legacy_token)
+            secure_token = legacy_token
+            safe_creds = dict(creds)
+            safe_creds.pop('token', None)
+            save(credentials_file(), safe_creds)
+    except (OSError, RuntimeError, ValueError) as error:
+        secure_token = legacy_token
+        messagebox.showwarning('Credential Security',
+                               'Could not migrate the token to Windows Credential Manager.\n'
+                               'Existing settings were preserved.\n\n' + str(error))
     mark('Credentials configuration loaded')
     entries=[]
-    for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',creds.get('token',''),True),('Output File','Production_Issue_Log.docx',False)]):
+    for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',secure_token,True),('Output File','Production_Issue_Log.docx',False)]):
         ttk.Label(home,text=label).grid(row=row,column=0,sticky='w',pady=5)
         entry=ttk.Entry(home,width=65,show='*' if secret else '')
         entry.grid(row=row,column=1,sticky='ew',pady=5);entry.insert(0,value);entries.append(entry)
@@ -505,8 +520,13 @@ def launch_ui(startup_mark=None, startup_finish=None):
                             except (OSError, ValueError, KeyError) as error:
                                 cleanup_note = '\nWARNING: Attachment cleanup failed. See log.'
                                 write(f'WARNING: Attachment cleanup failed: {error}')
-                        messagebox.showinfo('Success',
-                                            f'Report generated: {output}\nTotal time: {timing}{cleanup_note}')
+                        write(f'Report generated successfully: {output}')
+                        messagebox.showinfo('Report Generated',
+                                            f'Report generated successfully!\n\nFile: {output}\nTotal time: {timing}{cleanup_note}')
+                        if last_report[0] is not None:
+                            open_report()
+                        else:
+                            messagebox.showwarning('Open Report', 'The generated DOCX file could not be found.')
         except queue.Empty:
             pass
         root.after(75, poll_report_events)
@@ -519,7 +539,11 @@ def launch_ui(startup_mark=None, startup_finish=None):
             messagebox.showerror('Error', 'Email, API Token and Output File are required.')
             return
         try:
-            save(credentials_file(), {'email': email, 'token': token})
+            save_token(email, token)
+            safe_creds = read(credentials_file(), {})
+            safe_creds.pop('token', None)
+            safe_creds['email'] = email
+            save(credentials_file(), safe_creds)
         except OSError as error:
             messagebox.showerror('Error', str(error))
             return
