@@ -9,6 +9,7 @@ from time import perf_counter
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
+from credential_store import load_token, save_token
 # Keep report-generation dependencies out of the GUI startup path.
 CONFIG_DIR = (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False)
               else Path(__file__).resolve().parent)
@@ -368,9 +369,26 @@ def launch_ui(startup_mark=None, startup_finish=None):
     home=ttk.Frame(tabs,padding=15);settings=ttk.Frame(tabs)
     tabs.add(home,text='Generate Report');tabs.add(settings,text='Configuration')
     creds=read(credentials_file(),{})
+    # One-time migration from legacy plaintext settings.json to Credential Manager.
+    legacy_token = creds.get('token', '')
+    try:
+        secure_token = load_token()
+        if legacy_token:
+            # Prefer the legacy token during migration so the visible account remains consistent.
+            save_token(creds.get('email', ''), legacy_token)
+            secure_token = legacy_token
+            safe_creds = dict(creds)
+            safe_creds.pop('token', None)
+            save(credentials_file(), safe_creds)
+    except (OSError, RuntimeError, ValueError) as error:
+        # Do not erase the only remaining copy if migration failed.
+        secure_token = legacy_token
+        messagebox.showwarning('Credential Security',
+                               'Could not migrate the API token to Windows Credential Manager.\n'
+                               'The existing settings file was left unchanged.\n\n' + str(error))
     mark('Credentials configuration loaded')
     entries=[]
-    for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',creds.get('token',''),True),('Output File','Production_Issue_Log.docx',False)]):
+    for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',secure_token,True),('Output File','Production_Issue_Log.docx',False)]):
         ttk.Label(home,text=label).grid(row=row,column=0,sticky='w',pady=5)
         entry=ttk.Entry(home,width=65,show='*' if secret else '')
         entry.grid(row=row,column=1,sticky='ew',pady=5);entry.insert(0,value);entries.append(entry)
@@ -399,7 +417,12 @@ def launch_ui(startup_mark=None, startup_finish=None):
         if not all((email,token,output)):
             messagebox.showerror('Error','Email, API Token and Output File are required.');return
         try:
-            save(credentials_file(),{'email':email,'token':token})
+            # Persist token in Windows Credential Manager, never in JSON.
+            save_token(email, token)
+            safe_creds = read(credentials_file(), {})
+            safe_creds.pop('token', None)
+            safe_creds['email'] = email
+            save(credentials_file(), safe_creds)
             log.delete('1.0','end')
             def write(message):log.insert('end',message+'\n');log.see('end');log.update_idletasks()
             start_time = perf_counter()
