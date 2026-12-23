@@ -406,6 +406,22 @@ def launch_ui(startup_mark=None, startup_finish=None):
     running = [False]
     closing = [False]
     generate_button = None
+    last_report = [None]
+
+    def open_report():
+        path = last_report[0]
+        if path is None or not path.is_file():
+            open_button.configure(state='disabled')
+            messagebox.showwarning('Open Report', 'The generated report is no longer available.')
+            return
+        try:
+            if os.name == 'nt':
+                os.startfile(str(path))
+            else:
+                import subprocess
+                subprocess.Popen(['xdg-open', str(path)])
+        except (OSError, ValueError) as error:
+            messagebox.showerror('Open Report', f'Unable to open report:\n{error}')
 
     def write(message):
         # Only the Tkinter main thread calls this function.
@@ -448,6 +464,10 @@ def launch_ui(startup_mark=None, startup_finish=None):
                         messagebox.showerror('Error', payload[1])
                     else:
                         output, cleanup_requested = payload[1], payload[2]
+                        report_path = Path(output).expanduser().resolve()
+                        if report_path.is_file():
+                            last_report[0] = report_path
+                            open_button.configure(state='normal')
                         write(f'Total report generation time: {timing}')
                         cleanup_note = ''
                         if cleanup_requested:
@@ -477,6 +497,8 @@ def launch_ui(startup_mark=None, startup_finish=None):
             messagebox.showerror('Error', str(error))
             return
         cleanup_requested = delete_attachments.get()  # Snapshot at start.
+        last_report[0] = None
+        open_button.configure(state='disabled')
         log.delete('1.0', 'end')
         write('Timer started: generating report...')
         progress_bar['value'] = 0
@@ -519,6 +541,8 @@ def launch_ui(startup_mark=None, startup_finish=None):
                    'Frees storage space; attachments must be downloaded again next time.')
     generate_button = ttk.Button(action_row, text='Generate Report', command=generate)
     generate_button.pack(side='left')
+    open_button = ttk.Button(action_row, text='Open Report', command=open_report, state='disabled')
+    open_button.pack(side='left', padx=(8, 0))
     editor = Editor(settings)
     mark('Configuration editor initialized')
     active_main_tab = [tabs.select()]
