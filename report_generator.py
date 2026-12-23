@@ -79,39 +79,37 @@ def map_status (jira_status ,status_mapping ):
     }
 
 def load_status_mapping(logger):
-    """Read Jira status mapping without importing pandas/numpy at startup."""
-    from openpyxl import load_workbook  # Imported only when generating a report.
+    """Read the status mapping by column name, including Highlight color in column C."""
+    from openpyxl import load_workbook
 
     write_log(logger, "Loading status mapping...")
-    workbook = load_workbook(config.data_sources.mapping_file, read_only=True, data_only=True)
+    mapping_path = Path(config.data_sources.mapping_file)
+    if not mapping_path.is_absolute():
+        mapping_path = CONFIG_DIR / mapping_path
+    workbook = load_workbook(mapping_path, read_only=True, data_only=True)
     try:
-        sheet = workbook.active  # pandas.read_excel defaults to the first sheet.
-        rows = sheet.iter_rows(values_only=True)
+        rows = workbook.active.iter_rows(values_only=True)
         headers = next(rows, None)
         if headers is None:
-            return {}
-        header_names = [str(value).strip() if value is not None else "" for value in headers]
-        try:
-            jira_index = header_names.index("Jira")
-            display_index = header_names.index("Export Display")
-        except ValueError as error:
-            raise ValueError("Status mapping.xlsx requires Jira and Export Display columns") from error
-
+            raise ValueError("Status mapping workbook is empty")
+        normalized = [str(x).strip().casefold() if x is not None else "" for x in headers]
+        required = ("jira", "export display", "highlight color")
+        missing = [name for name in required if name not in normalized]
+        if missing:
+            raise ValueError("Status mapping missing columns: " + ", ".join(missing))
+        jira_idx, display_idx, color_idx = (normalized.index(name) for name in required)
         mapping = {}
         for row in rows:
-            # Preserve the existing mapping rules: Jira key uppercased,
-            # Export Display as text, highlight from the fourth column.
-            # Blank rows are ignored instead of creating a 'NAN' mapping.
-            if not any(value is not None for value in row):
+            jira = row[jira_idx] if jira_idx < len(row) else None
+            if jira is None or not str(jira).strip():
                 continue
-            def text_at(index):
-                value = row[index] if index < len(row) else None
-                return "nan" if value is None else str(value).strip()
-            jira_status = text_at(jira_index).upper()
-            export_status = text_at(display_index)
-            color = row[3] if len(row) > 3 else None
-            highlight_color = "" if color is None else str(color).strip()
-            mapping[jira_status] = {"display": export_status, "color": highlight_color}
+            display = row[display_idx] if display_idx < len(row) else None
+            color = row[color_idx] if color_idx < len(row) else None
+            key = str(jira).strip().upper()
+            mapping[key] = {
+                "display": str(display).strip() if display is not None else key,
+                "color": str(color).strip().upper() if color is not None else "",
+            }
         return mapping
     finally:
         workbook.close()

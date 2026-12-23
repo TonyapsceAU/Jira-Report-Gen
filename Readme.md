@@ -413,3 +413,13 @@ Check:
 
 # road map 
 - status without mapping : Fixing, READY TO SIT, READY TO UGCS
+- API Token Security
+- Background Report Generation
+- Progress Bar
+- Better Error Handling
+- Open Report Button
+- auto Open Report
+- Output Folder Selection
+- Cancel Generation
+- Dark Mode
+- Version Information
