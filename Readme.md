@@ -415,7 +415,7 @@ Check:
 - status without mapping : Fixing, READY TO SIT, READY TO UGCS
 + mapping update
 + API Token Security
-- Background Report Generation
++ Background Report Generation
 - Progress Bar
 - Better Error Handling
 - Open Report Button

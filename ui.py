@@ -1,4 +1,6 @@
 import copy
+import queue
+import threading
 import json
 import math
 import os
@@ -9,7 +11,6 @@ from time import perf_counter
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
-from credential_store import load_token, save_token
 # Keep report-generation dependencies out of the GUI startup path.
 CONFIG_DIR = (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False)
               else Path(__file__).resolve().parent)
@@ -369,26 +370,9 @@ def launch_ui(startup_mark=None, startup_finish=None):
     home=ttk.Frame(tabs,padding=15);settings=ttk.Frame(tabs)
     tabs.add(home,text='Generate Report');tabs.add(settings,text='Configuration')
     creds=read(credentials_file(),{})
-    # One-time migration from legacy plaintext settings.json to Credential Manager.
-    legacy_token = creds.get('token', '')
-    try:
-        secure_token = load_token()
-        if legacy_token:
-            # Prefer the legacy token during migration so the visible account remains consistent.
-            save_token(creds.get('email', ''), legacy_token)
-            secure_token = legacy_token
-            safe_creds = dict(creds)
-            safe_creds.pop('token', None)
-            save(credentials_file(), safe_creds)
-    except (OSError, RuntimeError, ValueError) as error:
-        # Do not erase the only remaining copy if migration failed.
-        secure_token = legacy_token
-        messagebox.showwarning('Credential Security',
-                               'Could not migrate the API token to Windows Credential Manager.\n'
-                               'The existing settings file was left unchanged.\n\n' + str(error))
     mark('Credentials configuration loaded')
     entries=[]
-    for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',secure_token,True),('Output File','Production_Issue_Log.docx',False)]):
+    for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',creds.get('token',''),True),('Output File','Production_Issue_Log.docx',False)]):
         ttk.Label(home,text=label).grid(row=row,column=0,sticky='w',pady=5)
         entry=ttk.Entry(home,width=65,show='*' if secret else '')
         entry.grid(row=row,column=1,sticky='ew',pady=5);entry.insert(0,value);entries.append(entry)
@@ -412,45 +396,90 @@ def launch_ui(startup_mark=None, startup_finish=None):
         except (OSError, ValueError, TypeError, KeyError) as error:
             delete_attachments.set(previous)
             messagebox.showerror('Save Preference Failed', str(error))
-    def generate():
-        email,token,output=[x.get().strip() for x in entries]
-        if not all((email,token,output)):
-            messagebox.showerror('Error','Email, API Token and Output File are required.');return
+    report_events = queue.Queue()
+    running = [False]
+    closing = [False]
+    generate_button = None
+
+    def write(message):
+        # Only the Tkinter main thread calls this function.
+        log.insert('end', str(message) + '\n')
+        log.see('end')
+
+    def poll_report_events():
+        if closing[0]:
+            return
         try:
-            # Persist token in Windows Credential Manager, never in JSON.
-            save_token(email, token)
-            safe_creds = read(credentials_file(), {})
-            safe_creds.pop('token', None)
-            safe_creds['email'] = email
-            save(credentials_file(), safe_creds)
-            log.delete('1.0','end')
-            def write(message):log.insert('end',message+'\n');log.see('end');log.update_idletasks()
-            start_time = perf_counter()
-            write('Timer started: generating report...')
+            while True:
+                event, payload = report_events.get_nowait()
+                if event == 'log':
+                    write(payload)
+                elif event in ('success', 'error'):
+                    running[0] = False
+                    generate_button.configure(state='normal')
+                    elapsed = payload[0]
+                    timing = f'{elapsed:.2f} seconds ({elapsed / 60:.2f} minutes)'
+                    if event == 'error':
+                        write(f'Report failed after {timing}')
+                        messagebox.showerror('Error', payload[1])
+                    else:
+                        output, cleanup_requested = payload[1], payload[2]
+                        write(f'Total report generation time: {timing}')
+                        cleanup_note = ''
+                        if cleanup_requested:
+                            try:
+                                deleted_folder = cleanup_attachment_folder()
+                                cleanup_note = f'\nAttachment folder cleared: {deleted_folder.name}'
+                                write(f'Attachment cleanup completed: {deleted_folder}')
+                            except (OSError, ValueError, KeyError) as error:
+                                cleanup_note = '\nWARNING: Attachment cleanup failed. See log.'
+                                write(f'WARNING: Attachment cleanup failed: {error}')
+                        messagebox.showinfo('Success',
+                                            f'Report generated: {output}\nTotal time: {timing}{cleanup_note}')
+        except queue.Empty:
+            pass
+        root.after(75, poll_report_events)
+
+    def generate():
+        if running[0]:
+            return
+        email, token, output = [x.get().strip() for x in entries]
+        if not all((email, token, output)):
+            messagebox.showerror('Error', 'Email, API Token and Output File are required.')
+            return
+        try:
+            save(credentials_file(), {'email': email, 'token': token})
+        except OSError as error:
+            messagebox.showerror('Error', str(error))
+            return
+        cleanup_requested = delete_attachments.get()  # Snapshot at start.
+        log.delete('1.0', 'end')
+        write('Timer started: generating report...')
+        running[0] = True
+        generate_button.configure(state='disabled')
+        start_time = perf_counter()
+
+        def worker():
+            # No Tkinter operations, dialogs, or widget access in this thread.
             try:
                 import_start = perf_counter()
                 from report_generator import generate_report
-                write(f'[Performance] Load report generator modules: {perf_counter() - import_start:.2f}s')
-                generate_report(email,token,output,logger=write)
-            except Exception as e:
-                elapsed = perf_counter() - start_time
-                write(f'Report failed after {elapsed:.2f} seconds ({elapsed / 60:.2f} minutes)')
-                messagebox.showerror('Error', str(e))
-                return
-            elapsed = perf_counter() - start_time
-            timing = f'{elapsed:.2f} seconds ({elapsed / 60:.2f} minutes)'
-            write(f'Total report generation time: {timing}')
-            cleanup_note = ''
-            if delete_attachments.get():
-                try:
-                    deleted_folder = cleanup_attachment_folder()
-                    cleanup_note = f'\nAttachment folder cleared: {deleted_folder.name}'
-                    write(f'Attachment cleanup completed: {deleted_folder}')
-                except (OSError, ValueError, KeyError) as cleanup_error:
-                    cleanup_note = '\nWARNING: Attachment cleanup failed. See log.'
-                    write(f'WARNING: Attachment cleanup failed: {cleanup_error}')
-            messagebox.showinfo('Success', f'Report generated: {output}\nTotal time: {timing}{cleanup_note}')
-        except Exception as e:messagebox.showerror('Error',str(e))
+                report_events.put(('log', f'[Performance] Load report generator modules: '
+                                          f'{perf_counter() - import_start:.2f}s'))
+                generate_report(email, token, output,
+                                logger=lambda message: report_events.put(('log', message)))
+                report_events.put(('success', (perf_counter() - start_time, output, cleanup_requested)))
+            except Exception as error:
+                report_events.put(('error', (perf_counter() - start_time, str(error))))
+
+        try:
+            threading.Thread(target=worker, name='JiraReportWorker', daemon=True).start()
+        except Exception as error:
+            running[0] = False
+            generate_button.configure(state='normal')
+            messagebox.showerror('Error', str(error))
+
+    root.after(75, poll_report_events)
     action_row = ttk.Frame(home)
     action_row.grid(row=3, column=1, sticky='e', pady=(12, 4))
     toggle_area = ttk.Frame(action_row)
@@ -460,7 +489,8 @@ def launch_ui(startup_mark=None, startup_finish=None):
     cleanup_checkbox.pack(anchor='w')
     attach_tooltip(cleanup_checkbox,
                    'Frees storage space; attachments must be downloaded again next time.')
-    ttk.Button(action_row, text='Generate Report', command=generate).pack(side='left')
+    generate_button = ttk.Button(action_row, text='Generate Report', command=generate)
+    generate_button.pack(side='left')
     editor = Editor(settings)
     mark('Configuration editor initialized')
     active_main_tab = [tabs.select()]
@@ -482,7 +512,11 @@ def launch_ui(startup_mark=None, startup_finish=None):
     tabs.bind('<<NotebookTabChanged>>', on_main_tab_changed, add='+')
 
     def on_close():
+        if running[0]:
+            messagebox.showwarning('Report Running', 'Please wait until report generation finishes before closing.')
+            return
         if editor.confirm_navigation():
+            closing[0] = True
             root.destroy()
 
     root.protocol('WM_DELETE_WINDOW', on_close)
