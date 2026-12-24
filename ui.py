@@ -470,6 +470,7 @@ def launch_ui(startup_mark=None, startup_finish=None):
             messagebox.showerror('Save Preference Failed', str(error))
     report_events = queue.Queue()
     running = [False]
+    cancel_event = threading.Event()
     closing = [False]
     generate_button = None
     last_report = [None]
@@ -518,14 +519,20 @@ def launch_ui(startup_mark=None, startup_finish=None):
                     progress_bar['value'] = percent
                     detail = f' ({done}/{total})' if stage == 'images' and total else ''
                     progress_label.configure(text=f'{description}{detail} | {percent}%')
-                elif event in ('success', 'error'):
+                elif event in ('success', 'error', 'cancelled'):
                     running[0] = False
                     generate_button.configure(state='normal')
+                    cancel_button.configure(state='disabled')
                     if event == 'error':
                         progress_label.configure(text='Failed')
+                    elif event == 'cancelled':
+                        progress_label.configure(text='Cancelled')
                     elapsed = payload[0]
                     timing = f'{elapsed:.2f} seconds ({elapsed / 60:.2f} minutes)'
-                    if event == 'error':
+                    if event == 'cancelled':
+                        write(f'Report cancelled after {timing}')
+                        messagebox.showinfo('Cancelled', 'Report generation was cancelled.')
+                    elif event == 'error':
                         write(f'Report failed after {timing}')
                         messagebox.showerror('Error', payload[1])
                     else:
@@ -587,8 +594,10 @@ def launch_ui(startup_mark=None, startup_finish=None):
         write('Timer started: generating report...')
         progress_bar['value'] = 0
         progress_label.configure(text='Starting | 0%')
+        cancel_event.clear()
         running[0] = True
         generate_button.configure(state='disabled')
+        cancel_button.configure(state='normal')
         start_time = perf_counter()
 
         def worker():
@@ -601,10 +610,14 @@ def launch_ui(startup_mark=None, startup_finish=None):
                 generate_report(email, token, output,
                                 logger=lambda message: report_events.put(('log', message)),
                                 progress=lambda stage, done, total:
-                                    report_events.put(('progress', (stage, done, total))))
+                                    report_events.put(('progress', (stage, done, total))),
+                                cancel_event=cancel_event)
                 report_events.put(('success', (perf_counter() - start_time, output, cleanup_requested)))
             except Exception as error:
-                report_events.put(('error', (perf_counter() - start_time, friendly_report_error(error))))
+                if error.__class__.__name__ == 'ReportCancelled':
+                    report_events.put(('cancelled', (perf_counter() - start_time,)))
+                else:
+                    report_events.put(('error', (perf_counter() - start_time, friendly_report_error(error))))
 
         try:
             threading.Thread(target=worker, name='JiraReportWorker', daemon=True).start()
@@ -625,6 +638,14 @@ def launch_ui(startup_mark=None, startup_finish=None):
                    'Frees storage space; attachments must be downloaded again next time.')
     generate_button = ttk.Button(action_row, text='Generate Report', command=generate)
     generate_button.pack(side='left')
+    def cancel_generation():
+        if running[0] and not cancel_event.is_set():
+            cancel_event.set()
+            cancel_button.configure(state='disabled')
+            progress_label.configure(text='Cancelling...')
+            write('Cancellation requested. Waiting for current operation to finish...')
+    cancel_button = ttk.Button(action_row, text='Cancel', command=cancel_generation, state='disabled')
+    cancel_button.pack(side='left', padx=(8, 0))
     open_button = ttk.Button(action_row, text='Open Report', command=open_report, state='disabled')
     open_button.pack(side='left', padx=(8, 0))
     editor = Editor(settings)

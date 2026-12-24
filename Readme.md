@@ -412,7 +412,6 @@ Check:
 
 
 # road map 
-- status without mapping : Fixing, READY TO SIT, READY TO UGCS
 + mapping update
 + API Token Security
 + Background Report Generation
@@ -421,6 +420,6 @@ Check:
 + Open Report Button
 + auto Open Report
 + Output Folder Selection
-- Cancel Generation
++ Cancel Generation
 - Dark Mode
 - Version Information

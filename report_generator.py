@@ -200,10 +200,19 @@ def _sha256_file(path):
     return digest.hexdigest()
 
 
-def request_with_retry(session, url, *, logger=None, **kwargs):
+class ReportCancelled(Exception):
+    """Raised when the user requests cooperative cancellation."""
+
+
+def check_cancel(cancel_event):
+    if cancel_event is not None and cancel_event.is_set():
+        raise ReportCancelled('Report generation cancelled by user.')
+
+def request_with_retry(session, url, *, logger=None, cancel_event=None, **kwargs):
     """Retry only transient HTTP/network errors, with bounded exponential backoff."""
     max_attempts = 3
     for attempt in range(max_attempts):
+        check_cancel(cancel_event)
         try:
             response = session.get(url, **kwargs)
             if response.status_code not in (429, 500, 502, 503, 504):
@@ -229,14 +238,19 @@ def request_with_retry(session, url, *, logger=None, **kwargs):
                             pass
                 response.close()
             write_log(logger, f'Temporary Jira/network error. Retrying in {delay:g}s (attempt {attempt + 2}/{max_attempts}).')
-            time.sleep(delay)
+            if cancel_event is not None:
+                if cancel_event.wait(delay):
+                    check_cancel(cancel_event)
+            else:
+                time.sleep(delay)
 
-def _download_one_image(email, token, attachment, folder):
+def _download_one_image(email, token, attachment, folder, cancel_event=None):
     filename = attachment["filename"]
     destination = folder / filename
     temporary = destination.with_name(destination.name + ".part")
     try:
-        with request_with_retry(_download_state.session, attachment["content"], auth=(email, token),
+        check_cancel(cancel_event)
+        with request_with_retry(_download_state.session, attachment["content"], auth=(email, token), cancel_event=cancel_event,
                                          timeout=(10, 60), stream=True) as response:
             response.raise_for_status()
             with temporary.open("wb") as output:
@@ -257,7 +271,8 @@ def _download_one_image(email, token, attachment, folder):
             temporary.unlink()
 
 
-def download_images_parallel(email, token, reports, logger, progress=None):
+def download_images_parallel(email, token, reports, logger, progress=None, cancel_event=None):
+    check_cancel(cancel_event)
     folder = Path(config.dev_tools.folder)
     folder.mkdir(parents=True, exist_ok=True)
     manifest_path = folder / ".jira_image_cache.json"
@@ -271,6 +286,7 @@ def download_images_parallel(email, token, reports, logger, progress=None):
 
     attachments = {}
     for report in reports:
+        check_cancel(cancel_event)
         for attachment in report["attachments"]:
             filename = attachment.get("filename")
             if not filename or not attachment.get("content"):
@@ -287,6 +303,7 @@ def download_images_parallel(email, token, reports, logger, progress=None):
     pending = {}
     cached = 0
     for filename, attachment in attachments.items():
+        check_cancel(cancel_event)
         destination = folder / filename
         entry = manifest.get(filename)
         identity = _attachment_identity(attachment)
@@ -315,9 +332,13 @@ def download_images_parallel(email, token, reports, logger, progress=None):
         with ThreadPoolExecutor(max_workers=workers,
                                 initializer=_init_download_worker,
                                 initargs=(sessions, lock)) as executor:
-            futures = {executor.submit(_download_one_image, email, token, attachment, folder): filename
+            futures = {executor.submit(_download_one_image, email, token, attachment, folder, cancel_event): filename
                        for filename, attachment in pending.items()}
             for future in as_completed(futures):
+                if cancel_event is not None and cancel_event.is_set():
+                    for remaining in futures:
+                        remaining.cancel()
+                    check_cancel(cancel_event)
                 filename, entry, state = future.result()
                 manifest[filename] = entry
                 write_log(logger, f"{filename}: {state}")
@@ -410,7 +431,7 @@ def write_log (logger ,msg ):
     if logger :
         logger (msg )
 
-def generate_report (email ,token ,output_file ,logger =None, progress=None ):
+def generate_report (email ,token ,output_file ,logger =None, progress=None, cancel_event=None ):
     global config
     performance_start = perf_counter()
     stage_start = performance_start
@@ -420,12 +441,14 @@ def generate_report (email ,token ,output_file ,logger =None, progress=None ):
         write_log(logger, f"[Performance] {stage}: {now - stage_start:.2f}s")
         stage_start = now
 
+    check_cancel(cancel_event)
     if progress: progress('configuration', 0, 1)
     config = load_config()
     status_mapping =load_status_mapping (logger )
     timing("Load configuration and status mapping")
     if progress: progress('jira', 0, 1)
     write_log (logger ,"Searching Jira...")
+    check_cancel(cancel_event)
     with requests.Session() as jira_session:
         response =request_with_retry(jira_session,
     config.data_sources.url ,
@@ -437,7 +460,7 @@ def generate_report (email ,token ,output_file ,logger =None, progress=None ):
     },
     headers ={
     "Accept":"application/json"
-    }
+    }, timeout=(10, 60), cancel_event=cancel_event, logger=logger
     )
         response.raise_for_status()
         search_data = response.json()
@@ -446,11 +469,12 @@ def generate_report (email ,token ,output_file ,logger =None, progress=None ):
     write_log (logger ,f"Found {len (search_data ['issues'])} issues")
     reports =[]
     for issue in search_data["issues"]:
+        check_cancel(cancel_event)
         reports.append(parse_issue(issue, status_mapping))
     timing("Parse Jira issues")
     if progress: progress('images', 0, 0)
     # Download independently; all workers finish before Word rendering begins.
-    download_images_parallel(email, token, reports, logger, progress=progress)
+    download_images_parallel(email, token, reports, logger, progress=progress, cancel_event=cancel_event)
     timing("Image downloads and cache checks")
     if progress: progress('word', 0, 1)
 
@@ -521,6 +545,7 @@ def generate_report (email ,token ,output_file ,logger =None, progress=None ):
     # Cache converted widths once; avoid converting six values per row.
     widths = [measure_size(float(width)) for width in config.report_settings.table_column_widths]
     for report in reports :
+        check_cancel(cancel_event)
         row =table .add_row ().cells 
         for cell, width in zip(row, widths):
             cell.width = width
@@ -545,6 +570,7 @@ def generate_report (email ,token ,output_file ,logger =None, progress=None ):
     # Explicit bold, underline, highlight and image formatting remain intact.
     timing("Build Word document")
     if progress: progress('save', 0, 1)
+    check_cancel(cancel_event)
     doc .save (output_file )
     timing("Save DOCX")
     if progress: progress('complete', 1, 1)
