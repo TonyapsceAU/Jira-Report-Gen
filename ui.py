@@ -9,7 +9,7 @@ import subprocess
 import sys
 from time import perf_counter
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 from credential_store import load_token, save_token
 # Keep report-generation dependencies out of the GUI startup path.
@@ -418,10 +418,10 @@ def launch_ui(startup_mark=None, startup_finish=None):
         ttk.Label(home,text=label).grid(row=row,column=0,sticky='w',pady=5)
         entry=ttk.Entry(home,width=65,show='*' if secret else '')
         entry.grid(row=row,column=1,sticky='ew',pady=5);entry.insert(0,value);entries.append(entry)
-    log=tk.Text(home,height=15,width=75);log.grid(row=4,column=0,columnspan=2,sticky='nsew',pady=10)
-    home.columnconfigure(1,weight=1);home.rowconfigure(4,weight=1)
+    log=tk.Text(home,height=15,width=75);log.grid(row=5,column=0,columnspan=2,sticky='nsew',pady=10)
+    home.columnconfigure(1,weight=1);home.rowconfigure(5,weight=1)
     progress_area = ttk.Frame(home)
-    progress_area.grid(row=5, column=0, columnspan=2, sticky='ew', pady=(0, 5))
+    progress_area.grid(row=6, column=0, columnspan=2, sticky='ew', pady=(0, 5))
     progress_label = ttk.Label(progress_area, text='Ready')
     progress_label.pack(anchor='w')
     progress_bar = ttk.Progressbar(progress_area, mode='determinate', maximum=100)
@@ -432,6 +432,30 @@ def launch_ui(startup_mark=None, startup_finish=None):
         preferences = {}
     saved_cleanup = preferences.get('delete_attachments_after_generation', False)
     delete_attachments = tk.BooleanVar(value=saved_cleanup if isinstance(saved_cleanup, bool) else False)
+    saved_output_folder = preferences.get('output_folder', '')
+    if not isinstance(saved_output_folder, str):
+        saved_output_folder = ''
+    output_folder = tk.StringVar(value=saved_output_folder or str(CONFIG_DIR))
+
+    def browse_output_folder():
+        chosen = filedialog.askdirectory(parent=root, title='Select Report Output Folder',
+                                         initialdir=output_folder.get() if Path(output_folder.get()).is_dir() else str(CONFIG_DIR))
+        if not chosen:
+            return
+        try:
+            current = read(CONFIG_PATH)
+            current.setdefault('ui_preferences', {})['output_folder'] = chosen
+            save(CONFIG_PATH, current)
+            editor.saved['ui_preferences'] = current['ui_preferences'].copy()
+            output_folder.set(chosen)
+        except (OSError, ValueError, TypeError) as error:
+            messagebox.showerror('Output Folder', f'Unable to save folder preference:\n{error}')
+
+    ttk.Label(home, text='Output Folder').grid(row=3, column=0, sticky='w', pady=5)
+    output_folder_row = ttk.Frame(home)
+    output_folder_row.grid(row=3, column=1, sticky='ew', pady=5)
+    ttk.Entry(output_folder_row, textvariable=output_folder, state='readonly').pack(side='left', fill='x', expand=True)
+    ttk.Button(output_folder_row, text='Browse...', command=browse_output_folder).pack(side='left', padx=(8, 0))
 
     def persist_cleanup_toggle():
         previous = not delete_attachments.get()
@@ -534,10 +558,19 @@ def launch_ui(startup_mark=None, startup_finish=None):
     def generate():
         if running[0]:
             return
-        email, token, output = [x.get().strip() for x in entries]
-        if not all((email, token, output)):
+        email, token, filename = [x.get().strip() for x in entries]
+        if not all((email, token, filename)):
             messagebox.showerror('Error', 'Email, API Token and Output File are required.')
             return
+        folder = Path(output_folder.get()).expanduser()
+        if not folder.is_dir():
+            messagebox.showerror('Output Folder', 'Selected output folder does not exist.')
+            return
+        name = Path(filename)
+        if name.name != filename or name.suffix.lower() != '.docx' or filename in ('.', '..'):
+            messagebox.showerror('Output File', 'Enter a DOCX filename without directory separators.')
+            return
+        output = str((folder / filename).resolve())
         try:
             save_token(email, token)
             safe_creds = read(credentials_file(), {})
@@ -582,7 +615,7 @@ def launch_ui(startup_mark=None, startup_finish=None):
 
     root.after(75, poll_report_events)
     action_row = ttk.Frame(home)
-    action_row.grid(row=3, column=1, sticky='e', pady=(12, 4))
+    action_row.grid(row=4, column=1, sticky='e', pady=(12, 4))
     toggle_area = ttk.Frame(action_row)
     toggle_area.pack(side='left', padx=(0, 12))
     cleanup_checkbox = ttk.Checkbutton(toggle_area, text='Delete attachments after generation',

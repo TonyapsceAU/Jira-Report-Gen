@@ -420,7 +420,7 @@ Check:
 + Better Error Handling
 + Open Report Button
 + auto Open Report
-- Output Folder Selection
++ Output Folder Selection
 - Cancel Generation
 - Dark Mode
 - Version Information
