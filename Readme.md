@@ -422,4 +422,4 @@ Check:
 + Output Folder Selection
 + Cancel Generation
 + Dark Mode
-- Version Information
++ Version Information

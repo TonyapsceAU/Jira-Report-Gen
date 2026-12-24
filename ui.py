@@ -427,7 +427,8 @@ def apply_theme(root, dark):
 
 def launch_ui(startup_mark=None, startup_finish=None):
     mark = startup_mark or (lambda label: None)
-    root=tk.Tk();root.title('Jira Report Generator');root.geometry('850x660')
+    app_version = str(read(CONFIG_PATH).get('ui_preferences', {}).get('version', '1.34.0'))
+    root=tk.Tk();root.title(f'Jira Report Generator v{app_version}');root.geometry('850x660')
     initial_dark = read(CONFIG_PATH).get('ui_preferences', {}).get('dark_mode', False) is True
     apply_theme(root, initial_dark)
     mark('Tk root created')
@@ -706,6 +707,9 @@ def launch_ui(startup_mark=None, startup_finish=None):
     ttk.Checkbutton(theme_row, text='Dark Mode', variable=dark_mode,
                     command=persist_theme).pack(side='left')
 
+    version_row = ttk.Frame(home)
+    version_row.grid(row=9, column=0, columnspan=2, sticky='w', pady=(0, 8))
+    ttk.Label(version_row, text=f'Version v{app_version}').pack(side='left')
     mark('Configuration editor initialized')
     active_main_tab = [tabs.select()]
     switching_main_tab = [False]

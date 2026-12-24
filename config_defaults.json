@@ -7,7 +7,9 @@
     "mapping_file": "Status mapping.xlsx"
   },
   "ui_preferences": {
-    "delete_attachments_after_generation": true
+    "delete_attachments_after_generation": false,
+    "dark_mode": false,
+    "version": "1.34.0"
   },
   "report_settings": {
     "report_title": "UGCS APWMS Production Issue Log",
