@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 from time import perf_counter
+from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
@@ -451,9 +452,10 @@ def launch_ui(startup_mark=None, startup_finish=None):
                                'Could not migrate the token to Windows Credential Manager.\n'
                                'Existing settings were preserved.\n\n' + str(error))
     mark('Credentials configuration loaded')
-    saved_name = read(CONFIG_PATH).get('ui_preferences', {}).get('output_filename', 'Production_Issue_Log.docx')
+    default_name = f"UGCS_APWMS_Post_Launch_Issue_{datetime.now().strftime('%Y%m%d')}.docx"
+    saved_name = read(CONFIG_PATH).get('ui_preferences', {}).get('output_filename', default_name)
     if not isinstance(saved_name, str) or not saved_name.strip():
-        saved_name = 'Production_Issue_Log.docx'
+        saved_name = default_name
     entries=[]
     for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',secure_token,True),('Output File',saved_name,False)]):
         ttk.Label(home,text=label).grid(row=row,column=0,sticky='w',pady=5)
