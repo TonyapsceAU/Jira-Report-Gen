@@ -451,8 +451,11 @@ def launch_ui(startup_mark=None, startup_finish=None):
                                'Could not migrate the token to Windows Credential Manager.\n'
                                'Existing settings were preserved.\n\n' + str(error))
     mark('Credentials configuration loaded')
+    saved_name = read(CONFIG_PATH).get('ui_preferences', {}).get('output_filename', 'Production_Issue_Log.docx')
+    if not isinstance(saved_name, str) or not saved_name.strip():
+        saved_name = 'Production_Issue_Log.docx'
     entries=[]
-    for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',secure_token,True),('Output File','Production_Issue_Log.docx',False)]):
+    for row,(label,value,secret) in enumerate([('Jira Email',creds.get('email',''),False),('Jira API Token',secure_token,True),('Output File',saved_name,False)]):
         ttk.Label(home,text=label).grid(row=row,column=0,sticky='w',pady=5)
         entry=ttk.Entry(home,width=65,show='*' if secret else '')
         entry.grid(row=row,column=1,sticky='ew',pady=5);entry.insert(0,value);entries.append(entry)
@@ -687,6 +690,29 @@ def launch_ui(startup_mark=None, startup_finish=None):
     open_button = ttk.Button(action_row, text='Open Report', command=open_report, state='disabled')
     open_button.pack(side='left', padx=(8, 0))
     editor = Editor(settings)
+    # Save only valid filenames when the field loses focus or Enter is pressed.
+    last_saved_filename = [saved_name]
+    def persist_output_filename(event=None):
+        filename = entries[2].get().strip()
+        name = Path(filename)
+        if (not filename or name.name != filename or name.suffix.lower() != '.docx'
+                or '/' in filename or chr(92) in filename or filename in ('.', '..')):
+            if event is not None:
+                messagebox.showwarning('Output File', 'Enter a DOCX filename without folder separators.')
+            return
+        if filename == last_saved_filename[0]:
+            return
+        try:
+            current = read(CONFIG_PATH)
+            current.setdefault('ui_preferences', {})['output_filename'] = filename
+            save(CONFIG_PATH, current)
+            editor.saved['ui_preferences'] = current['ui_preferences'].copy()
+            last_saved_filename[0] = filename
+        except (OSError, ValueError, TypeError) as error:
+            messagebox.showerror('Output File', f'Unable to save filename preference:\n{error}')
+    entries[2].bind('<FocusOut>', persist_output_filename, add='+')
+    entries[2].bind('<Return>', persist_output_filename, add='+')
+
     # Theme selection is a UI preference, independent of the settings editor.
     dark_mode = tk.BooleanVar(value=initial_dark)
     def persist_theme():

@@ -1,4 +1,4 @@
-# Jira Report Generator
+# Jira Report Generator (v1.34.0)
 
 ## Project Information
 
@@ -80,12 +80,63 @@ Cleanup actions request confirmation and permanently delete matching files. Back
 |---|---|
 | `config.json` | Editable data sources, report settings, and developer tools. |
 | `config_defaults.json` | Original values used by Restore Defaults. |
-| `settings.json` | Jira email and API token saved locally. Do not share. |
+| `settings.json` | Jira email only. API token is stored in Windows Credential Manager after successful migration. Do not share old backups containing tokens. |
 | `Status mapping.xlsx` | Jira status mapping, display values, and highlight colours. |
 
 The updated report generator and Phase 2 UI no longer require `config.py`. Keep a backup until the migration is verified. Use the current `ui.py` when running or building.
 
 ---
+
+
+## v1.34.0: New Features and Usage
+
+### Updated Status Mapping
+Use an Excel workbook with columns **`Jira`**, **`Export Display`**, and **`Highlight color`**. Jira status values map to the report display text; supported highlight names correspond to `python-docx` `WD_COLOR_INDEX` values, such as `TURQUOISE` or `BRIGHT_GREEN`. A blank highlight means no highlight. Mapping is loaded when generating a report. **Note:** The current loader still falls back to column D if the highlight header is missing; check the workbook before running.
+
+### Secure API Token Storage
+- The application uses **Windows Credential Manager** for the Jira API token and saves the email in `settings.json`.
+- If an old `settings.json` contains a plaintext `token`, the application attempts to migrate it on startup. Only after secure storage succeeds is the token removed from JSON.
+- If migration fails, the old file is retained and a warning is shown. Do not delete it until migration has been verified.
+- Old Git commits, ZIP archives, and backups are not automatically sanitized. Rotate any token that was exposed.
+- Source builds require `credential_store.py`; this mechanism is Windows-specific.
+
+### Generate Report: Background Execution and Progress
+1. Enter Jira Email, API Token, and a `.docx` filename.
+2. Select an **Output Folder** with **Browse**. The folder preference is saved automatically.
+3. Click **Generate Report**. The button is disabled while the background worker runs.
+4. Watch the **Progress Bar** and log. The progress percentage is stage-based; attachment counts reflect actual completed or verified cached images.
+5. On success, the application displays a **Report Generated** popup with elapsed time and output path. Click **OK** to open the DOCX automatically.
+6. Use **Open Report** to reopen the latest successful output.
+
+**Cancel:** Click **Cancel** to request cooperative cancellation. The application stops at a safe checkpoint; a current Jira request, attachment read, or DOCX save may take time to finish. A cancelled run does not auto-open the report or perform optional attachment cleanup.
+
+### Error Handling
+Transient network failures and HTTP 429/500/502/503/504 responses are retried up to **3 attempts**, using bounded exponential backoff and `Retry-After` when available. Requests use connection/read timeouts. HTTP 401/403 errors are reported as authentication/permission problems without automatic retries. For a DOCX permission error, close the file in Microsoft Word and retry.
+
+### Dark Mode
+Use the **Dark Mode** checkbox on the Generate Report page to switch themes immediately. The preference is saved automatically. Native Windows dialogs may continue using the Windows system theme.
+
+### UI Preferences in `config.json`
+Add or retain the following inside the existing `ui_preferences` object; do not replace other configuration sections:
+
+```json
+"ui_preferences": {
+  "delete_attachments_after_generation": false,
+  "output_folder": "C:\\Reports",
+  "dark_mode": false,
+  "version": "1.34.0"
+}
+```
+
+The attachment-cleanup checkbox deletes the configured attachment/cache folder **only after successful report generation**. Its preference, the output folder, and Dark Mode are auto-saved without pressing **Save Settings**.
+
+### Verification Before Release
+- Confirm Windows Credential Manager migration and restart behavior.
+- Generate a report with the updated mapping workbook and verify status highlights.
+- Check background UI responsiveness, progress, cancel behavior, output folder, completion popup, and both opening methods.
+- Test light/dark themes and preservation of preferences after Save Settings.
+- The current Word-generation progress does not report each issue row, and the legacy `emailandtoken` import should be reviewed.
+- **Windows EXE end-to-end regression testing has not yet been completed.**
 
 # Development Setup
 
@@ -252,7 +303,7 @@ Example:
 Production_Issue_Log.docx
 ```
 
-The email and token are saved locally and only need to be entered once.
+The Jira email is stored in `settings.json`. The API token is stored in Windows Credential Manager. On first launch, an existing plaintext token is migrated when credential storage succeeds.
 
 ---
 
@@ -410,16 +461,8 @@ Check:
 
 # Version
 
+Current version: **v1.34.0**, configured in `config.json` under `ui_preferences.version`.
 
-# road map 
-+ mapping update
-+ API Token Security
-+ Background Report Generation
-+ Progress Bar
-+ Better Error Handling
-+ Open Report Button
-+ auto Open Report
-+ Output Folder Selection
-+ Cancel Generation
-+ Dark Mode
-+ Version Information
+# Roadmap
+
+Complete Windows regression tests, mapping validation, and granular Word-row progress. 
