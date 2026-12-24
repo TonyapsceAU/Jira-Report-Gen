@@ -390,9 +390,46 @@ def attach_tooltip(widget, text):
     widget.bind("<ButtonPress>", hide, add="+")
 
 
+def apply_theme(root, dark):
+    """Apply a consistent palette to ttk and classic Tk widgets."""
+    palette = ({'bg': '#20242b', 'surface': '#2c323c', 'fg': '#f1f4f8',
+                'field': '#343c48', 'select': '#405b7b', 'accent': '#4f9cf9'} if dark else
+               {'bg': '#f3f4f6', 'surface': '#ffffff', 'fg': '#20242b',
+                'field': '#ffffff', 'select': '#bcd9ff', 'accent': '#1765b3'})
+    style = ttk.Style(root)
+    style.theme_use('clam')
+    bg, fg, field = palette['bg'], palette['fg'], palette['field']
+    root.configure(background=bg)
+    style.configure('.', background=bg, foreground=fg)
+    for name in ('TFrame', 'TLabelframe', 'TLabelframe.Label', 'TLabel', 'TCheckbutton'):
+        style.configure(name, background=bg, foreground=fg)
+    style.configure('TButton', background=palette['surface'], foreground=fg, padding=5)
+    style.map('TButton', background=[('active', palette['select'])], foreground=[('disabled', '#888888')])
+    for name in ('TEntry', 'TCombobox'):
+        style.configure(name, fieldbackground=field, background=palette['surface'], foreground=fg)
+    style.map('TCombobox', fieldbackground=[('readonly', field)], foreground=[('readonly', fg)])
+    style.configure('TNotebook', background=bg)
+    style.configure('TNotebook.Tab', background=palette['surface'], foreground=fg, padding=(12, 6))
+    style.map('TNotebook.Tab', background=[('selected', palette['select'])], foreground=[('selected', fg)])
+    style.configure('Horizontal.TProgressbar', background=palette['accent'], troughcolor=palette['surface'])
+    def update(widget):
+        if isinstance(widget, tk.Text):
+            widget.configure(background=field, foreground=fg, insertbackground=fg,
+                             selectbackground=palette['select'])
+        elif isinstance(widget, tk.Canvas):
+            widget.configure(background=bg)
+        elif isinstance(widget, (tk.Frame, tk.Label, tk.Checkbutton)):
+            widget.configure(background=bg)
+        for child in widget.winfo_children():
+            update(child)
+    update(root)
+
+
 def launch_ui(startup_mark=None, startup_finish=None):
     mark = startup_mark or (lambda label: None)
     root=tk.Tk();root.title('Jira Report Generator');root.geometry('850x660')
+    initial_dark = read(CONFIG_PATH).get('ui_preferences', {}).get('dark_mode', False) is True
+    apply_theme(root, initial_dark)
     mark('Tk root created')
     tabs=ttk.Notebook(root);tabs.pack(fill='both',expand=True)
     home=ttk.Frame(tabs,padding=15);settings=ttk.Frame(tabs)
@@ -649,6 +686,26 @@ def launch_ui(startup_mark=None, startup_finish=None):
     open_button = ttk.Button(action_row, text='Open Report', command=open_report, state='disabled')
     open_button.pack(side='left', padx=(8, 0))
     editor = Editor(settings)
+    # Theme selection is a UI preference, independent of the settings editor.
+    dark_mode = tk.BooleanVar(value=initial_dark)
+    def persist_theme():
+        previous = not dark_mode.get()
+        try:
+            current = read(CONFIG_PATH)
+            current.setdefault('ui_preferences', {})['dark_mode'] = dark_mode.get()
+            save(CONFIG_PATH, current)
+            editor.saved['ui_preferences'] = current['ui_preferences'].copy()
+            apply_theme(root, dark_mode.get())
+        except Exception as exc:
+            dark_mode.set(previous)
+            apply_theme(root, previous)
+            messagebox.showerror('Theme Preference', f'Could not save theme preference: {exc}')
+
+    theme_row = ttk.Frame(home)
+    theme_row.grid(row=8, column=0, columnspan=2, sticky='w', pady=(4, 8))
+    ttk.Checkbutton(theme_row, text='Dark Mode', variable=dark_mode,
+                    command=persist_theme).pack(side='left')
+
     mark('Configuration editor initialized')
     active_main_tab = [tabs.select()]
     switching_main_tab = [False]

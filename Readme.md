@@ -421,5 +421,5 @@ Check:
 + auto Open Report
 + Output Folder Selection
 + Cancel Generation
-- Dark Mode
++ Dark Mode
 - Version Information
