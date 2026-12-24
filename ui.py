@@ -461,6 +461,10 @@ def launch_ui(startup_mark=None, startup_finish=None):
         ttk.Label(home,text=label).grid(row=row,column=0,sticky='w',pady=5)
         entry=ttk.Entry(home,width=65,show='*' if secret else '')
         entry.grid(row=row,column=1,sticky='ew',pady=5);entry.insert(0,value);entries.append(entry)
+    attach_tooltip(entries[2],
+        '如果之前已儲存 output_filename，程式會優先使用該名稱。'
+        '移除 config.json 中的 ui_preferences.output_filename，'
+        '即可恢復每日自動產生日期的預設檔名。')
     log=tk.Text(home,height=15,width=75);log.grid(row=5,column=0,columnspan=2,sticky='nsew',pady=10)
     home.columnconfigure(1,weight=1);home.rowconfigure(5,weight=1)
     progress_area = ttk.Frame(home)
